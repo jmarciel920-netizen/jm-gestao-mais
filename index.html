@@ -1327,7 +1327,7 @@ function vVender(){const T=totCart(),R=buscaProd(LJ.q);
  <div><div style="display:flex;gap:8px"><input id="pdvq" type="search" value="${esc(LJ.q)}" placeholder="Bipe o código ou digite o produto" autocomplete="off" style="min-height:56px;font-size:18px" aria-label="Buscar produto">${'BarcodeDetector' in window?'<button id="pdvcam" aria-label="Ler código com a câmera" style="flex:none;width:56px;min-height:56px;padding:0">'+IC.cam+'</button>':''}</div>
   <div class="prods">${R.length?R.map(p=>`<button class="prod" data-padd="${esc(p.id)}"><b>${esc(p.nome)}</b><span class="mut" style="font-size:13px">${esc([p.ref,(p.vars||[]).length>1?(p.vars.length+' variações'):''].filter(Boolean).join(' · '))}</span><span class="pr">${brl(p.preco)}</span><small class="${estTot(p)<=0?'neg':''}">${estTot(p)} em estoque</small></button>`).join('')
    :`<p class="mut">${LJ.prods.length?'Nenhum produto encontrado.':'Nenhum produto cadastrado ainda. <a href="#produtos" class="lnk">Cadastrar produtos</a>'}</p>`}</div></div>
- <div class="card cart" id="cart"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Venda atual</h2>${LJ.cart.length?'<button class="lnk" id="pdvlimpa">Limpar</button>':''}</div>
+ <div class="card cart" id="cart">${chipNF()}<div style="display:flex;justify-content:space-between;align-items:center"><h2>Venda atual</h2>${LJ.cart.length?'<button class="lnk" id="pdvlimpa">Limpar</button>':''}</div>
   ${LJ.cart.length?LJ.cart.map((i,ix)=>`<div class="ci"><div><b>${esc(i.nome)}</b>${i.var?`<div class="d mut">${esc(i.var)}</div>`:''}<div class="d mut">${brl(i.preco)} cada</div></div>
    <div style="text-align:right"><div class="qty"><button data-pq="${ix}|-1" aria-label="Menos">−</button><b>${i.qtd}</b><button data-pq="${ix}|1" aria-label="Mais">+</button></div><div class="v" style="margin-top:4px">${brl(i.qtd*i.preco)}</div></div></div>`).join('')
    :'<p class="mut" style="text-align:center;padding:20px 0">Bipe um código de barras ou toque num produto.</p>'}
@@ -1531,10 +1531,15 @@ const fiscalOk=()=>!(S.emp&&S.emp.mods&&S.emp.mods.fiscal===false);
 const nfOn=()=>!!(S.emp&&S.emp.nfceOn&&fiscalOk());
 const FISC=['nfe:nova','nfe','nfce'];const telasOk=()=>TELAS.filter(t=>fiscalOk()||!FISC.includes(t[0]));
 const nfUrl=()=>String(S.emp.nfceUrl||'http://127.0.0.1:8765').replace(/\/+$/,'');
+/* status do programa da nota no caixa: avisa quando ele para */
+const NFS={ok:null,t:0};
+const chipNF=()=>nfOn()?`<div id="nfstat" role="status" style="font-size:13px;margin:-4px 0 8px;${NFS.ok===false?'color:var(--neg,#b42318);font-weight:600':'color:var(--mut,#667085)'}">${NFS.ok===false?'⚠ Programa da nota parado: as notas ficam pendentes. Reinicie o computador ou abra iniciar.bat.':NFS.ok?'● Nota fiscal ligada':'Conferindo o programa da nota…'}</div>`:'';
+async function pingNF(){if(!nfOn()||!S.emp)return;NFS.t=Date.now();try{await agente('/status',null,4000);NFS.ok=true}catch(e){NFS.ok=false}const el=document.getElementById('nfstat');if(el)el.outerHTML=chipNF()}
+setInterval(()=>{if(S.tab==='vender'&&!document.hidden&&nfOn())pingNF()},60000);
 async function agente(path,body,ms=15000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
  try{const h={'X-JM-Chave':agChave()};if(body)h['Content-Type']='application/json';const r=await fetch(nfUrl()+path,{method:body?'POST':'GET',headers:h,body:body?JSON.stringify(body):undefined,signal:c.signal});
   if(r.status===401)throw new Error('Chave do programa da nota errada ou não informada. Confira em Nota fiscal (NFC-e).');if(!r.ok)throw new Error('O programa da nota recusou o pedido ('+r.status+').');return await r.json()}
- catch(x){if(x.name==='AbortError')throw new Error('O programa da nota demorou demais para responder.');if(x instanceof TypeError)throw new Error('Não encontrei o programa da nota. Use o computador do balcão e confira se a janela "Nota fiscal" está aberta.');throw x}
+ catch(x){if(x.name==='AbortError')throw new Error('O programa da nota demorou demais para responder.');if(x instanceof TypeError)throw new Error('Não encontrei o programa da nota. Use o computador do balcão; se ele estiver parado, reinicie o computador ou dê dois cliques em iniciar.bat na pasta JM-NotaFiscal.');throw x}
  finally{clearTimeout(t)}}
 function cpfOk(c){c=soDig(c);if(c.length!==11||/^(\d)\1+$/.test(c))return false;for(const n of [9,10]){let s=0;for(let i=0;i<n;i++)s+=+c[i]*(n+1-i);if((s*10%11)%10!==+c[n])return false}return true}
 const fmtCPF=c=>soDig(c).replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,'$1.$2.$3-$4');
@@ -2257,7 +2262,7 @@ function render(){
  if(S.emp.bloqueado)return telaBloqueado();
  const h=location.hash.slice(1);S.tab=[...abas().map(x=>x[0]),...(usaLoja()?['vendas','extrato','relatorio','ajuda',...(fiscalOk()?['nfce','nfe']:[])]:[])].includes(h)?h:'inicio';
  $('#app').innerHTML=({vender:vVender,produtos:vProdutos,vendas:vVendas,mais:vMais,nfce:vNFCe,nfe:vNFe,inicio:vInicio,agenda:vAgenda,os:vOS,fixos:vFixos,fiado:vFiado,clientes:vClientes,extrato:vExtrato,relatorio:vRelatorio,ajuda:vAjuda})[S.tab]();
- if(S.tab==='vender')focoPDV();
+ if(S.tab==='vender'){focoPDV();if(nfOn()&&Date.now()-NFS.t>30000)pingNF()}
  const dc=$('#daschk');if(dc)dc.onchange=async()=>{S.emp.dasLembrete=dc.checked;await API.saveEmp(S.user.uid,{dasLembrete:dc.checked});toast('Preferência salva')};
 }
 async function mudaMes(d){S.mes+=d;if(S.mes<1){S.mes=12;S.ano--}if(S.mes>12){S.mes=1;S.ano++}
