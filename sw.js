@@ -1,6 +1,6 @@
 // JM Gestão+ — service worker (app instalável).
 // Guarda só os arquivos da tela (sem dados de clientes). Os dados vêm sempre do Firebase.
-const CACHE='jmgmais-v2';
+const CACHE='jmgmais-v3';
 const TELA=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png','./favicon-32.png'];
 // bibliotecas externas versionadas (não mudam): podem ficar guardadas para abrir com internet fraca
 const LIBS=/^https:\/\/(www\.gstatic\.com\/firebasejs\/|fonts\.gstatic\.com\/|cdnjs\.cloudflare\.com\/ajax\/libs\/jszip\/3\.10\.1\/|cdn\.sheetjs\.com\/xlsx-0\.20\.3\/)/;
