@@ -412,10 +412,10 @@ const API={
  async listProd(uid){if(DEMO)return demoStore.get('pr_'+uid,[]);const q=await db.collection('empresas').doc(uid).collection('prod').get();return q.docs.map(d=>({id:d.id,...d.data()}))},
  async saveProd(uid,p){const {id,...d}=p;if(DEMO){const L=demoStore.get('pr_'+uid,[]);if(id){demoStore.set('pr_'+uid,L.map(x=>x.id===id?{...d,id}:x));return {...d,id}}const n={...d,id:'p'+Date.now()+Math.floor(Math.random()*99)};L.push(n);demoStore.set('pr_'+uid,L);return n}
   const col=db.collection('empresas').doc(uid).collection('prod');if(id){await col.doc(id).set(d);return {...d,id}}const r=await col.add(d);return {...d,id:r.id}},
- async listVendas(uid,de){if(DEMO)return demoStore.get('vd_'+uid,[]).filter(v=>v.data>=de);const q=await db.collection('empresas').doc(uid).collection('vendas').where('data','>=',de).get();return q.docs.map(d=>({id:d.id,...d.data()}))},
+ async listVendas(uid,de){if(DEMO)return demoStore.get('vd_'+uid,[]).filter(v=>v.data>=de&&!v.teste);const q=await db.collection('empresas').doc(uid).collection('vendas').where('data','>=',de).get();return q.docs.map(d=>({id:d.id,...d.data()})).filter(v=>!v.teste)},
  async addVenda(uid,v){if(DEMO){const L=demoStore.get('vd_'+uid,[]);const n={...v,id:'v'+Date.now()};L.push(n);demoStore.set('vd_'+uid,L);return n}
   const r=await db.collection('empresas').doc(uid).collection('vendas').add({...v,criadoEm:fb.firestore.FieldValue.serverTimestamp()});return {...v,id:r.id}},
- async listNotas(uid,de){if(DEMO)return demoStore.get('nt_'+uid,[]).filter(v=>v.data>=de);const q=await db.collection('empresas').doc(uid).collection('notas').where('data','>=',de).get();return q.docs.map(d=>({id:d.id,...d.data()}))},
+ async listNotas(uid,de){if(DEMO)return demoStore.get('nt_'+uid,[]).filter(v=>v.data>=de&&!v.teste);const q=await db.collection('empresas').doc(uid).collection('notas').where('data','>=',de).get();return q.docs.map(d=>({id:d.id,...d.data()})).filter(v=>!v.teste)},
  async saveNota(uid,n){const {id,...d}=n;const limpo=JSON.parse(JSON.stringify(d));if(DEMO){const L=demoStore.get('nt_'+uid,[]);if(id){demoStore.set('nt_'+uid,L.map(x=>x.id===id?{...limpo,id}:x));return {...limpo,id}}const x={...limpo,id:'nt'+Date.now()};L.push(x);demoStore.set('nt_'+uid,L);return x}
   const col=db.collection('empresas').doc(uid).collection('notas');if(id){await col.doc(id).set(limpo);return {...limpo,id}}const r=await col.add(limpo);return {...limpo,id:r.id}},
  async updVenda(uid,id,v){if(DEMO){demoStore.set('vd_'+uid,demoStore.get('vd_'+uid,[]).map(x=>x.id===id?{...x,...v}:x));return}await db.collection('empresas').doc(uid).collection('vendas').doc(id).update(v)},
@@ -703,7 +703,7 @@ function vAjuda(){ setTimeout(()=>{const m=$('main');if(m&&!$('#mudaramo')){m.in
  ${WHATSAPP?`<a class="card" style="display:block;text-decoration:none;color:inherit" href="https://wa.me/55${esc(WHATSAPP)}"><h3>Falar com o escritório no WhatsApp</h3><p class="mut" style="margin:4px 0 0">(${esc(WHATSAPP.slice(0,2))}) ${esc(WHATSAPP.slice(2))}</p></a>`:''}
  <div class="card"><h3>Meus dados</h3><p class="mut" style="margin:6px 0 0">${S.emp.cnpj?'CNPJ '+esc(fmtCNPJ(S.emp.cnpj))+(S.emp.razao?' · '+esc(S.emp.razao):'')+'<br>':'<b style="color:var(--out)">CNPJ não informado</b><br>'}${esc(S.emp.nome)} · ${({servico:'Presta serviço',comercio:'Vende produtos',ambos:'Vende e presta serviço'})[S.emp.tipo]} · ${S.emp.mei===false?'Simples Nacional':'MEI desde '+esc((S.emp.abertura||'').split('-').reverse().join('/'))}</p>
   <label style="margin-top:12px;flex-direction:row;display:flex;align-items:center;gap:10px;color:var(--ink)"><input type="checkbox" id="daschk" style="width:24px;min-height:24px" ${S.emp.dasLembrete?'checked':''}> Mostrar lembrete do DAS</label>
-  <button id="abredados" style="margin-top:10px">${S.emp.cnpj?'Editar dados da empresa':'Informar CNPJ'}</button><br><button class="lnk" id="lojaon" style="margin-top:6px">${S.emp.lojaPDV?'Desligar a Loja completa: falar com o escritório':'Quero a Loja completa (caixa, produtos e estoque): falar com o escritório'}</button><br><button class="lnk" data-priv="1" style="margin-top:6px">Aviso de privacidade</button><br><button class="lnk" id="revdicas" style="margin-top:6px">Mostrar as dicas de novo</button></div>
+  <button id="abredados" style="margin-top:10px">${S.emp.cnpj?'Editar dados da empresa':'Informar CNPJ'}</button><br><button class="lnk" id="lojaon" style="margin-top:6px">${S.emp.lojaPDV?'Desligar a Loja completa: falar com o escritório':'Quero a Loja completa (caixa, produtos e estoque): falar com o escritório'}</button><br><button class="lnk" data-priv="1" style="margin-top:6px">Aviso de privacidade</button><br><button class="lnk" id="revdicas" style="margin-top:6px">Mostrar as dicas de novo</button>${S.isAdmin||S.modo?'':'<br><button class="lnk" id="zerarteste" style="margin-top:6px;color:var(--out)">Apagar os dados de teste e começar a valer</button>'}</div>
  <p class="mut" style="text-align:center">JM Gestão+ · versão piloto · JM Gestão Contábil e Perícias</p>`)}
 
 /* ===================== LANÇAMENTO ===================== */
@@ -2419,6 +2419,33 @@ function relDados(L){const r=relatorioDados(L);if(!(ehSimples()&&usaLoja()))retu
  const pre=S.ano+'-'+pad(S.mes),V=(LJ.vendas||[]).filter(v=>!v.cancelada&&String(v.data).startsWith(pre)),sv=A=>A.reduce((t,v)=>t+(+v.total||0),0),
   cn=sv(V.filter(v=>v.nfce&&['autorizada','nfe'].includes(v.nfce.st))),o=L.filter(l=>isFat(l)&&l.cat!=='venda'&&CAT_IN.find(c=>c.id===l.cat).ativ==='comercio'),so=f=>o.filter(f).reduce((t,l)=>t+(+l.valor||0),0);
  r.comercio=[r2(sv(V)-cn+so(l=>!l.nota)),r2(cn+so(l=>l.nota))];return r}
+/* ===================== COMEÇAR A VALER: apagar dados de teste ===================== */
+async function copiaSeguranca(uid){const anos=[...new Set([new Date().getFullYear()-1,new Date().getFullYear()])];
+ const [emp,prod,vendas,notas,cred,os]=await Promise.all([API.getEmp(uid),API.listProd(uid),API.listVendas(uid,'2000-01-01'),API.listNotas(uid,'2000-01-01'),API.listCred(uid),API.listOS(uid)]);
+ const lanc=[].concat(...await Promise.all(anos.map(a=>API.listLanc(uid,a)))),agenda=await API.listAgenda(uid,'2000-01-01','2100-12-31');
+ const dados={geradoEm:new Date().toISOString(),uid,emp,lanc,prod,vendas,notas,cred,os,agenda},b=new Blob([JSON.stringify(dados)],{type:'application/json'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='copia-antes-de-zerar-'+soDig(S.emp.cnpj||'')+'-'+hoje()+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);return dados}
+async function apagarTestes(uid,D,passo){
+ const col=n=>db.collection('empresas').doc(uid).collection(n);
+ const del=async(n,L)=>{for(const x of L){if(DEMO){const k={lanc:'lanc_',prod:'pr_',cred:'cr_',os:'os_',agenda:'ag_'}[n]+uid;demoStore.set(k,demoStore.get(k,[]).filter(y=>y.id!==x.id))}else await col(n).doc(x.id).delete()}};
+ const marca=async(n,L)=>{for(const x of L){if(DEMO){const k=(n==='vendas'?'vd_':'nt_')+uid;demoStore.set(k,demoStore.get(k,[]).map(y=>y.id===x.id?{...y,teste:true}:y))}else await col(n).doc(x.id).update({teste:true,testeEm:hoje()})}};
+ passo('Lançamentos do caixa…');await del('lanc',D.lanc);passo('Produtos…');await del('prod',D.prod);passo('Crediário, agenda e ordens…');await del('cred',D.cred);await del('os',D.os);await del('agenda',D.agenda);
+ passo('Vendas e notas de teste…');await marca('vendas',D.vendas);await marca('notas',D.notas);
+ passo('Dados da empresa…');await API.saveEmp(uid,{pagar:[],recor:[],clientes:[],destinos:[],xmlCompras:[],servicos:[],seqVenda:0,nfceDesde:hoje(),zeradoEm:new Date().toISOString()})}
+function pedirZerar(){sheetOS(`<div class="hd"><h2>Começar a valer</h2><button class="x" id="shx" aria-label="Fechar">×</button></div>
+ <p>Apaga <b>todos</b> os dados lançados até agora: vendas, caixa, contas, crediário, clientes e <b>produtos com estoque</b>. As configurações, a nota fiscal e o acesso continuam iguais.</p>
+ <p class="mut">Antes de apagar, o sistema baixa uma cópia de segurança neste aparelho. As vendas e notas de teste ficam guardadas como teste, só para histórico, e não aparecem em lugar nenhum.</p>
+ <label>Para confirmar, digite ZERAR<input id="zrtxt" autocomplete="off" autocapitalize="characters"></label><div id="zrmsg" style="margin-top:10px"></div>
+ <button class="pri w" id="zrgo" style="margin-top:12px;background:var(--out);border-color:var(--out)">Apagar tudo e começar a valer</button>`)}
+async function executarZerar(){const msg=t=>{const e=$('#zrmsg');if(e)e.innerHTML=t};
+ if(($('#zrtxt').value||'').trim().toUpperCase()!=='ZERAR'){msg('<div class="err">Digite ZERAR para confirmar.</div>');return}
+ const b=$('#zrgo');b.disabled=true;const uid=S.user.uid;
+ try{msg('<div class="pill p-w" style="display:block">Baixando a cópia de segurança…</div>');const D=await copiaSeguranca(uid);
+  await apagarTestes(uid,D,t=>msg('<div class="pill p-w" style="display:block">Apagando: '+esc(t)+'</div>'));
+  msg('<div class="ok">Pronto. Recarregando…</div>');setTimeout(()=>location.reload(),1200)}
+ catch(x){b.disabled=false;msg('<div class="err">Parou no meio: '+esc(errMsg(x))+'. O que já saiu está na cópia baixada. Toque de novo para continuar.</div>')}}
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('button');if(!t||!S.emp||S.isAdmin)return;
+ if(t.id==='zerarteste'){pedirZerar();return}if(t.id==='zrgo'){executarZerar();return}});
 /* barra de cima, menu lateral e ações rápidas */
 function topoLoja(){const e=S.emp;return `<header class="lt"><div class="lt-in">
  <button class="lt-b" id="pnmenu" aria-label="Abrir menu" aria-expanded="${PN.menu}">${IC.menu}</button>
