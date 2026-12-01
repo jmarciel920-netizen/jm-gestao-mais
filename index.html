@@ -1426,7 +1426,7 @@ function vProdutos(){const k=chaveNome(LJ.pq),A=LJ.prods.filter(p=>!k||chaveNome
  const semNcm=LJ.prods.filter(p=>soDig(p.ncm).length!==8).length,valEst=LJ.prods.reduce((s,p)=>s+estTot(p)*(+p.custo||0),0);
  return shell(`<h1 class="prodlist">Produtos</h1>
  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"><button class="pri" id="pnovo" style="min-height:52px">+ Produto</button><button id="petq" style="min-height:52px">Etiquetas</button></div>
- <button id="pxml" class="w" style="margin-top:10px;min-height:52px">Entrada por nota de compra (XML)</button>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px"><button id="pplan" style="min-height:52px">Importar estoque (planilha)</button><button id="pxml" style="min-height:52px">Entrada por XML de compra</button></div>
  <input id="pbusca" type="search" value="${esc(LJ.pq)}" placeholder="Buscar por nome, referência ou código" style="margin-top:12px" aria-label="Buscar produto">
  <p class="mut" style="margin:10px 2px 0;font-size:14px">${LJ.prods.length} produto(s) · ${LJ.prods.reduce((s,p)=>s+estTot(p),0)} peças em estoque${valEst?' · '+brl(valEst)+' a preço de custo':''}</p>
  ${semNcm?`<div class="tip"><p><b>${semNcm} produto(s) sem NCM.</b> Sem NCM a nota fiscal é recusada. O escritório confere o cadastro fiscal.</p></div>`:''}
@@ -1536,6 +1536,96 @@ document.addEventListener('change',e=>{const t=e.target;if(!t||!$('#xcres'))retu
  if(t.id==='xcmult'){const m=parseValor(t.value);if(m>0){XC.mult=m;XC.itens.forEach(it=>{if(!it.match&&!it.editado)it.preco=precoSug(it.custo)});renderCompra()}return}
  if(t.dataset&&t.dataset.xcpreco!==undefined){const it=XC.itens[+t.dataset.xcpreco],v=parseValor(t.value);if(it&&v>=0){it.preco=v;it.editado=true}}});
 document.addEventListener('click',e=>{const t=e.target&&e.target.closest?e.target.closest('#pxml,#xcgo'):null;if(!t)return;if(t.id==='pxml')abrirCompraXML();else if(!t.disabled)confirmarCompra()});
+
+/* ===================== IMPORTAR ESTOQUE ATUAL (PLANILHA) ===================== */
+/* Lê CSV ou Excel (.xlsx) no próprio aparelho, junta as linhas do mesmo produto numa grade
+   (tamanho x cor) e grava. Produto que já existe: o estoque passa a ser o número contado. */
+const PL={grupos:[],erros:[],nome:''};
+const PL_CAMPOS=[['ean',['codigo de barras','cod de barras','cod barras','codigo barras','ean','gtin','barras']],['ncm',['ncm']],
+ ['custo',['preco de custo','valor de custo','custo','preco compra','compra']],['preco',['preco de venda','valor de venda','preco','venda','valor']],
+ ['qtd',['quantidade','qtde','qtd','estoque','saldo','quant']],['tam',['tamanho','tam','numeracao','numero']],['cor',['cor','cores']],
+ ['cat',['categoria','grupo','departamento','secao']],['ref',['referencia','ref','codigo','cod']],['nome',['produto','nome','descricao','item','mercadoria']]];
+function plMapa(cab){const M={};cab.forEach((h,i)=>{const k=chaveNome(h).replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim();if(!k)return;
+  for(const [c,kw] of PL_CAMPOS){if(M[c]!==undefined)continue;if(kw.some(w=>k===w||k.startsWith(w+' ')||k.includes(w))){M[c]=i;return}}});return M}
+function plCSV(txt){txt=txt.replace(/^﻿/,'');const l1=txt.split(/\r?\n/)[0]||'';const sep=[';','\t',','].sort((a,b)=>l1.split(b).length-l1.split(a).length)[0];
+ const R=[];let row=[],cel='',q=false;for(let i=0;i<txt.length;i++){const ch=txt[i];
+  if(q){if(ch==='"'){if(txt[i+1]==='"'){cel+='"';i++}else q=false}else cel+=ch}
+  else if(ch==='"'&&cel==='')q=true;else if(ch===sep){row.push(cel);cel=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&txt[i+1]==='\n')i++;row.push(cel);R.push(row);row=[];cel=''}else cel+=ch}
+ if(cel||row.length){row.push(cel);R.push(row)}return R}
+async function plXLSX(buf){const u=new Uint8Array(buf),dv=new DataView(buf),td=new TextDecoder();let e=u.length-22;
+ while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error('arquivo xlsx inválido');
+ const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const F={};
+ for(let i=0;i<n;i++){const fl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true);
+  F[td.decode(u.subarray(p+46,p+46+fl))]={met:dv.getUint16(p+10,true),cs:dv.getUint32(p+20,true),lo:dv.getUint32(p+42,true)};p+=46+fl+xl+cl}
+ const ler=async nm=>{const f=F[nm];if(!f)return '';const l=f.lo,d=u.subarray(l+30+dv.getUint16(l+26,true)+dv.getUint16(l+28,true));const c=d.subarray(0,f.cs);
+  if(f.met===0)return td.decode(c);return await new Response(new Blob([c]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()};
+ const X=s=>new DOMParser().parseFromString(s||'<a/>','text/xml');
+ const ss=[...X(await ler('xl/sharedStrings.xml')).getElementsByTagName('si')].map(si=>[...si.getElementsByTagName('t')].map(t=>t.textContent).join(''));
+ const sh=Object.keys(F).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a,b)=>parseInt(a.replace(/\D/g,''))-parseInt(b.replace(/\D/g,'')))[0];if(!sh)throw new Error('planilha vazia');
+ const R=[];for(const r of X(await ler(sh)).getElementsByTagName('row')){const row=[];
+  for(const c of r.getElementsByTagName('c')){const ref=(c.getAttribute('r')||'').replace(/\d+/g,'');const col=ref?[...ref].reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1:row.length;
+   const t=c.getAttribute('t'),v=c.getElementsByTagName('v')[0];let val=v?v.textContent:'';
+   if(t==='s')val=ss[+val]||'';else if(t==='inlineStr')val=[...c.getElementsByTagName('t')].map(x=>x.textContent).join('');row[col]=val}
+  R.push(Array.from(row,x=>x==null?'':String(x)))}return R}
+function plMontar(R){PL.grupos=[];PL.erros=[];const ci=R.findIndex(r=>r.some(c=>String(c).trim()));if(ci<0){PL.erros.push('A planilha está vazia.');return}
+ const M=plMapa(R[ci]);if(M.nome===undefined||M.qtd===undefined){PL.erros.push('Não achei as colunas de produto e de quantidade. Use o modelo.');return}
+ const G=new Map(),cel=(r,c)=>M[c]===undefined?'':String(r[M[c]]??'').trim();
+ R.slice(ci+1).slice(0,3000).forEach((r,i)=>{const lin=ci+i+2,nome=cel(r,'nome').replace(/\s+/g,' ');if(!nome&&!r.some(c=>String(c).trim()))return;
+  const q=parseValor(cel(r,'qtd')||'0'),preco=cel(r,'preco')?parseValor(cel(r,'preco')):NaN,custo=cel(r,'custo')?parseValor(cel(r,'custo')):0;
+  if(!nome){PL.erros.push(`Linha ${lin}: falta o nome do produto.`);return}
+  if(!isFinite(q)||q<0){PL.erros.push(`Linha ${lin} (${nome}): quantidade inválida.`);return}
+  const ref=cel(r,'ref'),k=chaveNome(nome)+'|'+chaveNome(ref);let g=G.get(k);
+  if(!g){g={nome:nome.slice(0,120),ref:ref.slice(0,40),cat:cel(r,'cat').slice(0,40),ncm:soDig(cel(r,'ncm')).slice(0,8),preco:isFinite(preco)?preco:NaN,custo:isFinite(custo)?custo:0,vars:[],on:true};G.set(k,g)}
+  if(!isFinite(g.preco)&&isFinite(preco))g.preco=preco;if(!g.ncm)g.ncm=soDig(cel(r,'ncm')).slice(0,8);
+  const tam=cel(r,'tam')||'Único',cor=cel(r,'cor')||'Único',ean=soDig(cel(r,'ean'));const ex=g.vars.find(v=>v.tam===tam&&v.cor===cor);
+  if(ex){ex.est=Math.round((ex.est+q)*1000)/1000;return}
+  g.vars.push({tam:tam.slice(0,20),cor:cor.slice(0,30),est:q,ean:[8,12,13,14].includes(ean.length)?ean:'',preco:isFinite(preco)?preco:NaN})});
+ for(const g of G.values()){if(!isFinite(g.preco)){PL.erros.push(`${g.nome}: falta o preço de venda, ficou de fora.`);continue}
+  if(g.vars.length>300){PL.erros.push(`${g.nome}: mais de 300 variações, ficou de fora.`);continue}
+  const eans=g.vars.map(v=>v.ean).filter(Boolean);
+  g.exist=LJ.prods.find(p=>(p.vars||[]).some(v=>v.ean&&eans.includes(v.ean)))||LJ.prods.find(p=>chaveNome(p.nome)===chaveNome(g.nome)&&chaveNome(p.ref||'')===chaveNome(g.ref));
+  PL.grupos.push(g)}}
+function abrirPlanilha(){PL.grupos=[];PL.erros=[];
+ sheetOS(`<div class="hd"><h2>Importar estoque atual</h2><button class="x" id="shx" aria-label="Fechar">×</button></div>
+ <p class="mut" style="margin:0 0 10px">Use uma planilha do Excel (.xlsx) ou CSV com uma linha por tamanho e cor. Linhas com o mesmo nome viram um produto só, com grade. Se o produto já existe, o estoque passa a ser o número da planilha.</p>
+ <button class="w" id="plmodelo" style="min-height:48px">Baixar planilha modelo</button>
+ <label style="margin-top:12px">Planilha preenchida<input type="file" id="plfile" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Planilha de estoque"></label>
+ <div id="plres" aria-live="polite"></div>`)}
+function baixarModelo(){const L=[['Produto','Referência','Categoria','Tamanho','Cor','Quantidade','Custo','Preço de venda','NCM','Código de barras'],
+  ['Camiseta Básica','CB-01','Camisetas','P','Preto','3','24,00','59,90','6109.10.00',''],['Camiseta Básica','CB-01','Camisetas','M','Preto','5','24,00','59,90','6109.10.00',''],
+  ['Calça Jeans Skinny','CJ-02','Calças','38','Azul','2','70,00','159,90','6204.62.00','']];
+ const csv='﻿'+L.map(r=>r.map(c=>/[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c).join(';')).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='modelo-estoque-jm-gestao.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+async function lerPlanilha(f){const el=$('#plres');if(f.size>8e6){el.innerHTML='<div class="err">Arquivo grande demais (máximo 8 MB).</div>';return}
+ el.innerHTML='<p class="mut">Lendo a planilha…</p>';
+ try{const R=/\.xlsx$/i.test(f.name)?await plXLSX(await f.arrayBuffer()):plCSV(await f.text());plMontar(R)}catch(e){PL.grupos=[];PL.erros=['Não consegui ler o arquivo. Salve como .xlsx ou CSV e tente de novo.']}
+ renderPlanilha()}
+function renderPlanilha(){const el=$('#plres');if(!el)return;const G=PL.grupos,on=G.filter(g=>g.on&&!g.feito);
+ const pecas=on.reduce((s,g)=>s+g.vars.reduce((a,v)=>a+v.est,0),0),novos=on.filter(g=>!g.exist).length;
+ el.innerHTML=`${PL.erros.length?`<div class="err" style="margin-top:12px">${PL.erros.slice(0,8).map(esc).join('<br>')}${PL.erros.length>8?`<br>…e mais ${PL.erros.length-8}`:''}</div>`:''}
+ ${G.length?`<p style="margin:12px 0 4px"><b>${on.length} produto(s)</b> · ${novos} novo(s) · ${on.length-novos} já cadastrado(s) · ${pecas} peças</p>
+ <div style="max-height:46vh;overflow:auto">${G.map((g,i)=>`<label class="card" style="display:flex;gap:10px;align-items:flex-start;margin:6px 0;padding:10px${g.feito?';opacity:.55':''}"><input type="checkbox" data-plon="${i}" ${g.on?'checked':''} ${g.feito?'disabled':''} style="width:22px;height:22px;flex:none;margin-top:2px"><span><b>${esc(g.nome)}</b>${g.ref?' <small class="mut">'+esc(g.ref)+'</small>':''}<br><small class="mut">${g.vars.length} variação(ões) · ${g.vars.reduce((a,v)=>a+v.est,0)} peças · ${brl(g.preco)}${g.ncm?'':' · sem NCM'}</small><br><small>${g.feito?'Importado':g.exist?'Atualiza o estoque de: <b>'+esc(g.exist.nome)+'</b>':'Produto novo'}</small></span></label>`).join('')}</div>
+ <div id="plerr"></div><button class="pri w" id="plgo" style="min-height:56px;margin-top:10px" ${on.length?'':'disabled'}>Importar ${on.length} produto(s)</button>`:''}`}
+async function confirmarPlanilha(){const G=PL.grupos.filter(g=>g.on&&!g.feito);if(!G.length)return;const b=$('#plgo');b.disabled=true;b.textContent='Salvando…';
+ const usados=new Set(LJ.prods.flatMap(p=>(p.vars||[]).map(v=>v.ean)).filter(Boolean));let n=0,a=0;
+ const vid=()=>'v'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+ try{for(const g of G){
+   if(g.exist){const p=LJ.prods.find(x=>x.id===g.exist.id)||g.exist,V=(p.vars||[]).map(v=>({...v}));
+    for(const r of g.vars){const v=V.find(x=>r.ean&&x.ean===r.ean)||V.find(x=>chaveNome(x.tam)===chaveNome(r.tam)&&chaveNome(x.cor)===chaveNome(r.cor));
+     if(v)v.est=r.est;else{const ean=r.ean&&!usados.has(r.ean)?r.ean:novoEAN(usados);usados.add(ean);V.push({id:vid(),tam:r.tam,cor:r.cor,est:r.est,ean,...(isFinite(r.preco)&&r.preco!==g.preco?{preco:r.preco}:{})})}}
+    if(V.length>300)throw new Error(p.nome+': mais de 300 variações');
+    const np={...p,vars:V,...(g.custo?{custo:g.custo}:{}),...(!p.ncm&&g.ncm?{ncm:g.ncm}:{})};const r=await API.saveProd(S.user.uid,np);LJ.prods=LJ.prods.map(x=>x.id===p.id?r:x);a++}
+   else{const vars=g.vars.map(r=>{const ean=r.ean&&!usados.has(r.ean)?r.ean:novoEAN(usados);usados.add(ean);return{id:vid(),tam:r.tam,cor:r.cor,est:r.est,ean,...(isFinite(r.preco)&&r.preco!==g.preco?{preco:r.preco}:{})}});
+    const p={nome:g.nome,ref:g.ref,cat:g.cat,preco:g.preco,custo:g.custo,ncm:g.ncm,cfop:'5102',csosn:'102',orig:'0',un:'UN',ativo:true,vars};
+    const r=await API.saveProd(S.user.uid,p);if(!LJ.prods.some(x=>x.id===r.id))LJ.prods.push(r);g.exist=r;n++}
+   g.feito=true}
+  fecharSheet();render();toast(`${n} produto(s) novo(s) e ${a} atualizado(s)`)}
+ catch(err){renderPlanilha();const e=$('#plerr');if(e)e.innerHTML=`<div class="err">Parte não foi salva: ${esc(err&&err.code?errMsg(err):String(err&&err.message||err))}. Os marcados "Importado" já entraram; toque de novo para o resto.</div>`}}
+document.addEventListener('change',e=>{const t=e.target;if(!t||!$('#plres'))return;
+ if(t.id==='plfile'&&t.files&&t.files[0]){lerPlanilha(t.files[0]);return}
+ if(t.dataset&&t.dataset.plon!==undefined){const g=PL.grupos[+t.dataset.plon];if(g){g.on=t.checked;renderPlanilha()}}});
+document.addEventListener('click',e=>{const t=e.target&&e.target.closest?e.target.closest('#pplan,#plgo,#plmodelo'):null;if(!t)return;
+ if(t.id==='pplan')abrirPlanilha();else if(t.id==='plmodelo')baixarModelo();else if(!t.disabled)confirmarPlanilha()});
 
 function abrirEtiquetas(){const A=LJ.prods.filter(p=>p.ativo!==false);
  sheetOS(`<div class="hd"><h2>Imprimir etiquetas</h2><button class="x" id="shx" aria-label="Fechar">×</button></div><p class="mut" style="margin:0 0 10px">Marque os produtos. Sai uma etiqueta por peça em estoque (no mínimo uma por variação).</p>
