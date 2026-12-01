@@ -1426,6 +1426,7 @@ function vProdutos(){const k=chaveNome(LJ.pq),A=LJ.prods.filter(p=>!k||chaveNome
  const semNcm=LJ.prods.filter(p=>soDig(p.ncm).length!==8).length,valEst=LJ.prods.reduce((s,p)=>s+estTot(p)*(+p.custo||0),0);
  return shell(`<h1 class="prodlist">Produtos</h1>
  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"><button class="pri" id="pnovo" style="min-height:52px">+ Produto</button><button id="petq" style="min-height:52px">Etiquetas</button></div>
+ <button id="pxml" class="w" style="margin-top:10px;min-height:52px">Entrada por nota de compra (XML)</button>
  <input id="pbusca" type="search" value="${esc(LJ.pq)}" placeholder="Buscar por nome, referência ou código" style="margin-top:12px" aria-label="Buscar produto">
  <p class="mut" style="margin:10px 2px 0;font-size:14px">${LJ.prods.length} produto(s) · ${LJ.prods.reduce((s,p)=>s+estTot(p),0)} peças em estoque${valEst?' · '+brl(valEst)+' a preço de custo':''}</p>
  ${semNcm?`<div class="tip"><p><b>${semNcm} produto(s) sem NCM.</b> Sem NCM a nota fiscal é recusada. O escritório confere o cadastro fiscal.</p></div>`:''}
@@ -1471,6 +1472,71 @@ async function salvarProduto(){guardaProduto();syncVars();const ed=LJ.ed,p=ed.p,
  try{const r=await API.saveProd(S.user.uid,p.id?{...dados,id:p.id}:dados);if(p.id)LJ.prods=LJ.prods.map(x=>x.id===p.id?r:x);else LJ.prods.push(r);fecharSheet();LJ.ed=null;render();toast(p.id?'Produto atualizado':'Produto cadastrado')}catch(err){e(esc(errMsg(err)))}}
 function etiquetas(lista){if(!lista.length){toast('Nada para imprimir');return}
  imprimir(`<div class="etqs">${lista.map(({p,v})=>`<div class="etq"><div class="en">${esc(p.nome)}</div><div class="ev">${esc(descVar(v))}</div><div class="eb">${eanSVG(v.ean)}</div><div class="ep">${brl(precoVar(p,v))}</div></div>`).join('')}</div>`,'p-etq')}
+/* ===================== ENTRADA POR XML DA NOTA DE COMPRA ===================== */
+/* Lê o XML da NF-e do fornecedor no próprio aparelho (nada é enviado a terceiros),
+   cadastra os produtos novos e soma a quantidade no estoque dos que já existem. */
+const XC={itens:[],notas:[],mult:2};
+const UN_PECA=['UN','UND','UNID','UNID.','PC','PÇ','PCS','PECA','PEÇA','PAR','PR'];
+const origRev=o=>({'1':'2','6':'7'})[String(o)]||String(o||'0');
+const precoSug=c=>{const v=c*XC.mult;return v<=0?0:v<5?Math.round(v*100)/100:Math.ceil(v)-0.1};
+function lerCompra(txt){const X=lerXML(txt);if(!X)return null;const {d,g}=X;const inf=d.getElementsByTagName('infNFe')[0];if(!inf)return null;
+ const ide=d.getElementsByTagName('ide')[0],emit=d.getElementsByTagName('emit')[0],dest=d.getElementsByTagName('dest')[0];
+ const itens=[...d.getElementsByTagName('det')].map(det=>{const p=det.getElementsByTagName('prod')[0];if(!p)return null;
+  const ean=[g(p,'cEAN'),g(p,'cEANTrib')].map(soDig).find(x=>[8,12,13,14].includes(x.length))||'';
+  const icms=det.getElementsByTagName('ICMS')[0],grp=icms&&icms.firstElementChild?icms.firstElementChild.tagName:'';
+  const uT=(g(p,'uTrib')||'').trim().toUpperCase(),usaT=UN_PECA.includes(uT)&&+g(p,'qTrib')>0;
+  const q=+(usaT?g(p,'qTrib'):g(p,'qCom'))||0,vu=+(usaT?g(p,'vUnTrib'):g(p,'vUnCom'))||0;
+  return{cProd:g(p,'cProd').trim(),ean,nome:g(p,'xProd').trim().replace(/\s+/g,' '),ncm:soDig(g(p,'NCM')).slice(0,8),cest:soDig(g(p,'CEST')).slice(0,7),
+   un:((usaT?uT:g(p,'uCom'))||'UN').trim().toUpperCase().slice(0,6),q:Math.round(q*1000)/1000,custo:Math.round(vu*100)/100,
+   orig:origRev(icms?g(icms,'orig'):'0'),st:/^ICMS(10|30|60|70|SN201|SN202|SN203|SN500)$/.test(grp)}}).filter(Boolean);
+ return{chave:soDig(inf.getAttribute('Id')),num:g(ide,'nNF'),data:(g(ide,'dhEmi')||g(ide,'dEmi')).slice(0,10),forn:g(emit,'xFant')||g(emit,'xNome'),destDoc:soDig(dest?(g(dest,'CNPJ')||g(dest,'CPF')):''),itens}}
+function casarCompra(it){for(const p of LJ.prods){const v=it.ean&&(p.vars||[]).find(v=>v.ean===it.ean);if(v)return{p,v}}
+ const p=it.cProd&&LJ.prods.find(p=>p.ref===it.cProd&&chaveNome(p.nome)===chaveNome(it.nome)&&(p.vars||[]).length===1);return p?{p,v:p.vars[0]}:null}
+function abrirCompraXML(){XC.itens=[];XC.notas=[];
+ sheetOS(`<div class="hd"><h2>Entrada por nota de compra</h2><button class="x" id="shx" aria-label="Fechar">×</button></div>
+ <p class="mut" style="margin:0 0 10px">Escolha o arquivo XML da nota que o fornecedor mandou (pode escolher vários). Os produtos novos entram no cadastro e a quantidade soma no estoque. O arquivo é lido aqui no aparelho.</p>
+ <input type="file" id="xcfile" accept=".xml,text/xml,application/xml" multiple aria-label="Arquivos XML das notas de compra"><div id="xcres" aria-live="polite"></div>`)}
+async function lerArquivosCompra(files){const el=$('#xcres');const F=[...files].slice(0,30);XC.itens=[];XC.notas=[];
+ const ja=new Set(S.emp.xmlCompras||[]),meu=soDig(S.emp.cnpj);const M=new Map();
+ for(const f of F){if(f.size>3e6){XC.notas.push({forn:f.name,num:'',aviso:'arquivo grande demais'});continue}
+  let n=null;try{n=lerCompra(await f.text())}catch(e){n=null}
+  if(!n||!n.itens.length){XC.notas.push({forn:f.name,num:'',aviso:'não é o XML de uma NF-e'});continue}
+  if(meu&&n.destDoc&&n.destDoc!==meu){XC.notas.push({...n,aviso:'esta nota não é para o CNPJ da empresa, ficou de fora'});continue}
+  if(XC.notas.some(x=>x.chave&&x.chave===n.chave))continue;
+  const rep=n.chave&&ja.has(n.chave);XC.notas.push({...n,ok:true,aviso:rep?'já teve entrada antes; itens desmarcados':''});
+  for(const it of n.itens){const k=(it.ean||'')+'|'+it.cProd+'|'+chaveNome(it.nome);const o=M.get(k);
+   if(o&&!rep){o.q=Math.round((o.q+it.q)*1000)/1000;continue}
+   const x={...it,on:!rep,match:casarCompra(it),editado:false};x.preco=x.match?precoVar(x.match.p,x.match.v):precoSug(x.custo);M.set(rep?k+'|'+n.chave:k,x)}}
+ XC.itens=[...M.values()];renderCompra()}
+function renderCompra(){const el=$('#xcres');if(!el)return;const I=XC.itens,on=I.filter(x=>x.on&&!x.feito).length;
+ el.innerHTML=`${XC.notas.map(n=>`<p style="margin:12px 0 0"><b>${esc(n.forn||'')}</b>${n.num?' · nota '+esc(n.num):''}${n.data?' · '+esc(fmtData(n.data)):''}${n.aviso?`<br><small class="neg">${esc(n.aviso)}</small>`:''}</p>`).join('')}
+ ${I.length?`<label style="margin-top:12px">Preço de venda dos produtos novos = custo ×<input id="xcmult" inputmode="decimal" value="${String(XC.mult).replace('.',',')}"></label>
+ <div style="margin-top:6px">${I.map((it,i)=>`<div class="card" style="margin:8px 0;padding:10px${it.feito?';opacity:.55':''}"><label style="display:flex;gap:10px;align-items:flex-start;margin:0"><input type="checkbox" data-xcon="${i}" ${it.on?'checked':''} ${it.feito?'disabled':''} style="width:22px;height:22px;margin-top:2px;flex:none"><span><b>${esc(it.nome)}</b><br><small class="mut">${it.q} ${esc(it.un)} · custo ${brl(it.custo)} · NCM ${esc(it.ncm||'—')}${it.st?' · veio com ST':''}${it.ean?' · cód. '+esc(it.ean):''}</small><br><small>${it.feito?'Entrada feita':it.match?'Soma no estoque de: <b>'+esc(it.match.p.nome)+'</b>':'Produto novo'}</small></span></label>
+  ${it.match||it.feito?'':`<label style="margin:8px 0 0">Preço de venda<input data-xcpreco="${i}" inputmode="decimal" value="${it.preco.toFixed(2).replace('.',',')}"></label>`}</div>`).join('')}</div>
+ ${I.some(x=>x.st&&!x.match)?'<p class="mut" style="font-size:13px">Itens que vieram com ST entram com CSOSN 500 e CFOP 5405. Confira com o escritório.</p>':''}
+ <div id="xcerr"></div><button class="pri w" id="xcgo" style="min-height:56px;margin-top:8px" ${on?'':'disabled'}>Dar entrada em ${on} item(ns)</button>`:''}`}
+async function confirmarCompra(){const I=XC.itens.filter(x=>x.on&&!x.feito);if(!I.length)return;const b=$('#xcgo');b.disabled=true;b.textContent='Salvando…';
+ const usados=new Set(LJ.prods.flatMap(p=>(p.vars||[]).map(v=>v.ean)).filter(Boolean));let novos=0,somados=0;
+ try{for(const it of I){
+   if(it.match){const p=LJ.prods.find(x=>x.id===it.match.p.id);if(!p)continue;
+    const np={...p,vars:p.vars.map(v=>v.id===it.match.v.id?{...v,est:Math.round(((+v.est||0)+it.q)*1000)/1000}:v)};if(it.custo&&p.vars.length===1)np.custo=it.custo;
+    const r=await API.saveProd(S.user.uid,np);LJ.prods=LJ.prods.map(x=>x.id===p.id?r:x);somados++}
+   else{const ean=it.ean&&!usados.has(it.ean)?it.ean:novoEAN(usados);usados.add(ean);
+    const p={nome:it.nome.slice(0,120),ref:it.cProd.slice(0,40),cat:'',preco:Math.max(0,+it.preco||0),custo:it.custo,ncm:it.ncm,cest:it.cest,cfop:it.st?'5405':'5102',csosn:it.st?'500':'102',orig:it.orig,un:it.un,ativo:true,
+     vars:[{id:'v1',tam:'Único',cor:'Único',est:it.q,ean}]};
+    const r=await API.saveProd(S.user.uid,p);if(!LJ.prods.some(x=>x.id===r.id))LJ.prods.push(r);it.match={p:r,v:r.vars[0]};novos++}
+   it.feito=true}
+  const ch=[...new Set([...(S.emp.xmlCompras||[]),...XC.notas.filter(n=>n.ok&&n.chave).map(n=>n.chave)])].slice(-300);
+  await API.saveEmp(S.user.uid,{xmlCompras:ch});S.emp.xmlCompras=ch;
+  fecharSheet();render();toast(`${novos} produto(s) novo(s) e ${somados} com estoque somado`)}
+ catch(err){renderCompra();const e=$('#xcerr');if(e)e.innerHTML=`<div class="err">Parte não foi salva: ${esc(errMsg(err))}. Os itens marcados "Entrada feita" já entraram; toque de novo para o resto.</div>`}}
+document.addEventListener('change',e=>{const t=e.target;if(!t||!$('#xcres'))return;
+ if(t.id==='xcfile'&&t.files&&t.files.length){$('#xcres').innerHTML='<p class="mut">Lendo as notas…</p>';lerArquivosCompra(t.files);return}
+ if(t.dataset&&t.dataset.xcon!==undefined){const it=XC.itens[+t.dataset.xcon];if(it){it.on=t.checked;renderCompra()}return}
+ if(t.id==='xcmult'){const m=parseValor(t.value);if(m>0){XC.mult=m;XC.itens.forEach(it=>{if(!it.match&&!it.editado)it.preco=precoSug(it.custo)});renderCompra()}return}
+ if(t.dataset&&t.dataset.xcpreco!==undefined){const it=XC.itens[+t.dataset.xcpreco],v=parseValor(t.value);if(it&&v>=0){it.preco=v;it.editado=true}}});
+document.addEventListener('click',e=>{const t=e.target&&e.target.closest?e.target.closest('#pxml,#xcgo'):null;if(!t)return;if(t.id==='pxml')abrirCompraXML();else if(!t.disabled)confirmarCompra()});
+
 function abrirEtiquetas(){const A=LJ.prods.filter(p=>p.ativo!==false);
  sheetOS(`<div class="hd"><h2>Imprimir etiquetas</h2><button class="x" id="shx" aria-label="Fechar">×</button></div><p class="mut" style="margin:0 0 10px">Marque os produtos. Sai uma etiqueta por peça em estoque (no mínimo uma por variação).</p>
   <div class="stack">${A.map(p=>`<label style="flex-direction:row;display:flex;align-items:center;gap:10px;color:var(--ink)"><input type="checkbox" data-etqsel="${esc(p.id)}" style="width:24px;min-height:24px"> ${esc(p.nome)} <span class="mut">(${estTot(p)} un.)</span></label>`).join('')||'<p class="mut">Cadastre produtos primeiro.</p>'}</div>
