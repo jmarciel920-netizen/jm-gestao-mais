@@ -546,7 +546,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
 /* ===================== SEGURANÇA E PRIVACIDADE ===================== */
 const ESC_ZAP='5567992604984',PRIV_V='2026-11';
 const agChave=()=>{try{return localStorage.getItem('jmg_agchave')||''}catch(e){return ''}};
-document.addEventListener('change',e=>{if(e.target.id==='nfchave'){try{localStorage.setItem('jmg_agchave',e.target.value.trim().toUpperCase())}catch(x){}toast('Chave salva neste computador')}});
+document.addEventListener('change',e=>{if(e.target.id==='nfchave'){const v=e.target.value.toUpperCase(),m=v.match(/[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3,}/),k=m?m[0]:v.trim();e.target.value=k;try{localStorage.setItem('jmg_agchave',k)}catch(x){}toast('Chave salva neste computador')}});
 function emailOk(){if(DEMO)return true;const u=window.firebase&&firebase.auth().currentUser;return !u||u.emailVerified}
 function telaVerifique(msg=''){const em=esc(S.user.email);
  $('#app').innerHTML=`<div class="center"><div class="auth"><div class="logo">JM Gestão<b>+</b></div><div class="card stack"><h2>Confirme o seu e-mail</h2>
