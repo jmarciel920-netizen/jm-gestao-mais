@@ -678,16 +678,18 @@ function relatorioDados(L){
  const r={comercio:[0,0],industria:[0,0],servico:[0,0]};
  L.filter(isFat).forEach(l=>{const at=CAT_IN.find(c=>c.id===l.cat).ativ;r[at][l.nota?1:0]+=l.valor});return r}
 function vRelatorio(){
- const L=doMes(S.lanc,S.ano,S.mes),r=relatorioDados(L),tot=k=>r[k][0]+r[k][1],T=tot('comercio')+tot('industria')+tot('servico');
+ const L=doMes(S.lanc,S.ano,S.mes),r=relDados(L),tot=k=>r[k][0]+r[k][1],T=tot('comercio')+tot('industria')+tot('servico');
  const sec=(t,k)=>`<tr class="h"><td colspan="2">${t}</td></tr><tr><td>Sem nota fiscal</td><td>${brl(r[k][0])}</td></tr><tr><td>Com nota fiscal</td><td>${brl(r[k][1])}</td></tr><tr class="t"><td>Total</td><td>${brl(tot(k))}</td></tr>`;
- return shell(`<h1>Relatório do mês</h1>${dica('relatorio')}
+ const simp=ehSimples();
+ return shell(`<h1>${simp?'Relatórios do mês':'Relatório do mês'}</h1>${simp?'':dica('relatorio')}
  <div class="card"><div class="mnav"><button data-mes="-1" aria-label="Mês anterior">‹</button><h2 style="text-transform:capitalize">${MESES[S.mes-1]} ${S.ano}</h2><button data-mes="1" aria-label="Próximo mês">›</button></div></div>
- ${blocoResultado()}
- <div class="card rel" id="relbox"><h3>Relatório Mensal das Receitas Brutas</h3><p class="mut" style="margin:4px 0 0">${esc(S.emp.nome)} · ${MESES[S.mes-1]} de ${S.ano}</p>
+ ${simp?blocoDRE():''}
+ <div class="card rel" id="relbox"><h3>${simp?'Receitas por atividade':'Relatório Mensal das Receitas Brutas'}</h3><p class="mut" style="margin:4px 0 0">${esc(S.emp.nome)} · ${MESES[S.mes-1]} de ${S.ano}</p>
   <table>${sec('Revenda de mercadorias (comércio)','comercio')}${sec('Venda de produtos fabricados (indústria)','industria')}${sec('Prestação de serviços','servico')}
   <tr class="h"><td colspan="2"></td></tr><tr class="t"><td>Total geral do mês</td><td>${brl(T)}</td></tr></table>
-  <p class="mut" style="margin-top:12px">Guarde este relatório junto com as notas de compra e de venda do mês. O escritório também recebe uma cópia automaticamente.</p></div>
- <div class="acts"><button id="relcopy">Copiar</button><button class="dk" id="relprint">Imprimir</button></div>`)}
+  <p class="mut" style="margin-top:12px">${simp?'Faturamento separado por atividade, para conferir com o escritório.':'Guarde este relatório junto com as notas de compra e de venda do mês. O escritório também recebe uma cópia automaticamente.'}</p></div>
+ <div class="acts"><button id="relcopy">Copiar</button><button class="dk" id="relprint">Imprimir</button></div>
+ ${simp?'':blocoResultado()}`)}
 
 function vAjuda(){ setTimeout(()=>{const m=$('main');if(m&&!$('#mudaramo')){m.insertAdjacentHTML('afterbegin',`<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><b>Tipo de negócio</b><div class="mut">${esc((RAMOS[S.emp.ramo]||{}).nome||'Não escolhido')}</div></div><button id="mudaramo">Mudar</button></div>`)}},0);
  const itens=[['Como lançar um recebimento','Toque em <b>Recebi</b>, digite o valor, escolha o que foi (venda ou serviço) e como recebeu. Se emitiu nota, marque "Sim".'],
@@ -699,7 +701,7 @@ function vAjuda(){ setTimeout(()=>{const m=$('main');if(m&&!$('#mudaramo')){m.in
  return shell(`<h1>Ajuda</h1>${dica('ajuda')}
  ${itens.map(i=>`<details class="card"><summary style="cursor:pointer;font-weight:600;min-height:28px">${i[0]}</summary><p style="margin:10px 0 0">${i[1]}</p></details>`).join('')}
  ${WHATSAPP?`<a class="card" style="display:block;text-decoration:none;color:inherit" href="https://wa.me/55${esc(WHATSAPP)}"><h3>Falar com o escritório no WhatsApp</h3><p class="mut" style="margin:4px 0 0">(${esc(WHATSAPP.slice(0,2))}) ${esc(WHATSAPP.slice(2))}</p></a>`:''}
- <div class="card"><h3>Meus dados</h3><p class="mut" style="margin:6px 0 0">${S.emp.cnpj?'CNPJ '+esc(fmtCNPJ(S.emp.cnpj))+(S.emp.razao?' · '+esc(S.emp.razao):'')+'<br>':'<b style="color:var(--out)">CNPJ não informado</b><br>'}${esc(S.emp.nome)} · ${({servico:'Presta serviço',comercio:'Vende produtos',ambos:'Vende e presta serviço'})[S.emp.tipo]} · MEI desde ${esc((S.emp.abertura||'').split('-').reverse().join('/'))}</p>
+ <div class="card"><h3>Meus dados</h3><p class="mut" style="margin:6px 0 0">${S.emp.cnpj?'CNPJ '+esc(fmtCNPJ(S.emp.cnpj))+(S.emp.razao?' · '+esc(S.emp.razao):'')+'<br>':'<b style="color:var(--out)">CNPJ não informado</b><br>'}${esc(S.emp.nome)} · ${({servico:'Presta serviço',comercio:'Vende produtos',ambos:'Vende e presta serviço'})[S.emp.tipo]} · ${S.emp.mei===false?'Simples Nacional':'MEI desde '+esc((S.emp.abertura||'').split('-').reverse().join('/'))}</p>
   <label style="margin-top:12px;flex-direction:row;display:flex;align-items:center;gap:10px;color:var(--ink)"><input type="checkbox" id="daschk" style="width:24px;min-height:24px" ${S.emp.dasLembrete?'checked':''}> Mostrar lembrete do DAS</label>
   <button id="abredados" style="margin-top:10px">${S.emp.cnpj?'Editar dados da empresa':'Informar CNPJ'}</button><br><button class="lnk" id="lojaon" style="margin-top:6px">${S.emp.lojaPDV?'Desligar a Loja completa: falar com o escritório':'Quero a Loja completa (caixa, produtos e estoque): falar com o escritório'}</button><br><button class="lnk" data-priv="1" style="margin-top:6px">Aviso de privacidade</button><br><button class="lnk" id="revdicas" style="margin-top:6px">Mostrar as dicas de novo</button></div>
  <p class="mut" style="text-align:center">JM Gestão+ · versão piloto · JM Gestão Contábil e Perícias</p>`)}
@@ -1637,8 +1639,8 @@ function abrirEtiquetas(){const A=LJ.prods.filter(p=>p.ativo!==false);
 function etqDoProduto(p){return (p.vars||[]).flatMap(v=>Array(Math.max(1,Math.min(+v.est||0,50))).fill({p,v}))}
 
 /* ---------- Mais ---------- */
-function vMais(){const it=[['vendas','Vendas','Histórico, imprimir e cancelar vendas'],['pagar','Contas a pagar','Aluguel, contador, funcionário e boletos'],['receber','Contas a receber','Crediário e valores para receber'],['extrato','Extrato','Tudo que entrou e saiu do caixa'],['relatorio','Relatório do mês','Resumo das receitas'],['nfe','NF-e (nota modelo 55)','Venda para empresa, outro estado, devolução ao fornecedor e carta de correção'],['nfce','Nota fiscal (NFC-e)',nfOn()?(nfPendentes().length?nfPendentes().length+' venda(s) sem nota · emitir e baixar XML':'Ligada · pendentes e XML do mês'):'Emitir NFC-e direto na SEFAZ-MS'],['ajuda','Ajuda e meus dados','Dúvidas, dados da empresa e configurações']];
- return shell(`<h1>Mais</h1>${it.filter(x=>fiscalOk()||!['nfe','nfce'].includes(x[0])).map(([h,t,d])=>`<a href="#${h}" class="card" style="display:block;text-decoration:none;color:inherit"><b>${t}</b><div class="mut">${d}</div></a>`).join('')}`)}
+function vMais(){const it=[['vendas','Vendas','Histórico, imprimir e cancelar vendas'],['pagar','Contas a pagar','Aluguel, contador, funcionário e boletos'],['receber','Contas a receber','Crediário e valores para receber'],['extrato','Extrato','Tudo que entrou e saiu do caixa'],['relatorio','Relatório do mês',ehSimples()?'DRE gerencial e receitas':'Resumo das receitas'],['fiscal','Painel fiscal','Notas emitidas, canceladas e relatório do mês'],['nfe','NF-e (nota modelo 55)','Venda para empresa, outro estado, devolução ao fornecedor e carta de correção'],['nfce','Nota fiscal (NFC-e)',nfOn()?(nfPendentes().length?nfPendentes().length+' venda(s) sem nota · emitir e baixar XML':'Ligada · pendentes e XML do mês'):'Emitir NFC-e direto na SEFAZ-MS'],['ajuda','Ajuda e meus dados','Dúvidas, dados da empresa e configurações']];
+ return shell(`<h1>Mais</h1>${it.filter(x=>fiscalOk()||!['nfe','nfce','fiscal'].includes(x[0])).map(([h,t,d])=>`<a href="#${h}" class="card" style="display:block;text-decoration:none;color:inherit"><b>${t}</b><div class="mut">${d}</div></a>`).join('')}`)}
 
 /* ---------- eventos ---------- */
 document.addEventListener('click',async e=>{const t=e.target.closest('button,a');if(!t)return;const ds=t.dataset;
@@ -1688,7 +1690,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.tar
 const NFX={busy:{},aberta:null,teste:null};
 const fiscalOk=()=>!(S.emp&&S.emp.mods&&S.emp.mods.fiscal===false);
 const nfOn=()=>!!(S.emp&&S.emp.nfceOn&&fiscalOk());
-const FISC=['nfe:nova','nfe','nfce'];const telasOk=()=>TELAS.filter(t=>fiscalOk()||!FISC.includes(t[0]));
+const FISC=['nfe:nova','nfe','nfce','fiscal'];const telasOk=()=>TELAS.filter(t=>fiscalOk()||!FISC.includes(t[0]));
 const nfUrl=()=>String(S.emp.nfceUrl||'http://127.0.0.1:8765').replace(/\/+$/,'');
 /* status do programa da nota no caixa: avisa quando ele para */
 const NFS={ok:null,t:0};
@@ -2079,6 +2081,7 @@ const TELAS=[
  ['extrato','Fluxo de caixa','Tudo que entrou e saiu no mês','caixa','entrada','F9'],
  ['pagar','Contas a pagar','Aluguel, contador, funcionário e boletos','pagar','saida',''],
  ['receber','Contas a receber','Crediário e valores para receber','receber','entrada',''],
+ ['fiscal','Painel fiscal','Notas emitidas, valores e relatório fiscal','relatorio','fiscal',''],
  ['nfce','Nota do caixa (NFC-e)','Emissão, pendentes e XML do mês','nfce','fiscal','F10'],
  ['relatorio','Relatório do mês','Resumo para você e para o escritório','relatorio','fiscal',''],
  ['recebi','Recebi dinheiro','Lançar uma entrada fora do caixa','recebi','entrada',''],
@@ -2108,6 +2111,7 @@ function metricaTela(k){try{const h=hoje(),mes=h.slice(0,7);
  if(k==='fiado'){const r=resumoCred();return r.rec?`<b>${brl(r.rec)}</b> a receber${r.atr?` · <b class="neg">${brl(r.atr)} atrasado</b>`:''}`:'Ninguém devendo'}
  if(k==='vendas'){const n=LJ.vendas.filter(v=>!v.cancelada&&v.data.startsWith(mes)).length;return n?`${n} no mês`:''}
  if(k==='extrato'){const L=doMes(S.lanc,+h.slice(0,4),+h.slice(5,7)),s=soma(L,'in')-soma(L,'out');return `Saldo do mês: <b class="${s<0?'neg':''}">${brl(s)}</b>`}
+ if(k==='fiscal'){const r=resumoFiscal(mes);return `<b>${r.A.length}</b> nota${r.A.length===1?'':'s'} no mês · ${brl(r.vA)}`}
  if(k==='nfce'){if(!nfOn())return 'Desligada';const n=nfPendentes().length;return n?`<b class="neg">${n} venda${n>1?'s':''} sem nota</b>`:'Tudo emitido'}
  }catch(e){}return ''}
 
@@ -2318,6 +2322,103 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  if(t.id==='cpexcluir'){if(t.dataset.conf!=='1'){t.dataset.conf='1';t.textContent='Toque de novo para excluir';return}try{await salvarPagar(pagar().filter(x=>x.id!==CP.sh.id),'Conta excluída')}catch(x){toast(errMsg(x))}return}
  if(t.id==='resprint'){const r=$('#resbox');if(r)imprimir(r.outerHTML,'p-a4');return}});
 
+/* ===================== PAINEL FISCAL E DRE (Simples Nacional) ===================== */
+const FS={mes:hoje().slice(0,7)};
+const ehSimples=()=>!!(S.emp&&S.emp.mei===false);
+{const d=CAT_OUT.find(c=>c.id==='das');if(d)Object.defineProperty(d,'nome',{get:()=>ehSimples()?'DAS (Simples Nacional)':'DAS (imposto do MEI)'})}
+const r2=x=>Math.round((+x||0)*100)/100;
+function mesMais(mes,n){let [y,m]=mes.split('-').map(Number);m+=n;while(m<1){m+=12;y--}while(m>12){m-=12;y++}return y+'-'+pad(m)}
+function itensXML(xml){const out=[];try{const d=new DOMParser().parseFromString(xml,'application/xml');
+ for(const det of d.getElementsByTagNameNS('*','det')){const g=t=>{const e=det.getElementsByTagNameNS('*',t)[0];return e?e.textContent:''};
+  out.push({cfop:g('CFOP'),cst:g('CSOSN')||g('CST'),v:(+g('vProd')||0)-(+g('vDesc')||0)})}}catch(e){}return out}
+function notasMes(mes){const N=[],desde=S.emp.nfceDesde||'9999';
+ for(const v of LJ.vendas||[]){if(!String(v.data).startsWith(mes))continue;const nf=v.nfce||{};
+  if(['autorizada','cancelada'].includes(nf.st)&&nf.chave)N.push({mod:'NFC-e',n:nf.nNF,serie:nf.serie,data:v.data,hora:v.hora||'',valor:+v.total||0,st:nf.st,chave:nf.chave,amb:+nf.tpAmb||1,xml:nf.xml||'',dest:v.cli||'Consumidor',pags:v.pags||[],vid:v.id});
+  else if(!v.cancelada&&nf.st!=='nfe'&&v.data>=desde)N.push({mod:'NFC-e',n:nf.nNF||'',data:v.data,hora:v.hora||'',valor:+v.total||0,st:nf.st==='rejeitada'?'rejeitada':'pendente',msg:nf.msg||'',dest:v.cli||'Consumidor',vid:v.id})}
+ for(const n of NT.lista||[]){if(!n.nfe||!String(n.data).startsWith(mes))continue;const f=n.nfe;
+  N.push({mod:'NF-e',n:f.nNF||'',serie:f.serie,data:n.data,hora:'',valor:totNota(n).tot,st:['autorizada','cancelada'].includes(f.st)?f.st:(f.st==='rejeitada'?'rejeitada':'pendente'),msg:f.msg||'',chave:f.chave||'',amb:+f.tpAmb||1,xml:f.xml||'',dest:(n.dest&&n.dest.nome)||'',tipo:n.tipo||'venda'})}
+ return N.sort((a,b)=>(a.data+a.hora).localeCompare(b.data+b.hora))}
+function resumoFiscal(mes){const N=notasMes(mes),A=N.filter(x=>x.st==='autorizada'),C=N.filter(x=>x.st==='cancelada'),P=N.filter(x=>x.st==='pendente'||x.st==='rejeitada');
+ const sm=L=>r2(L.reduce((t,x)=>t+x.valor,0));
+ const vendas=(LJ.vendas||[]).filter(v=>!v.cancelada&&String(v.data).startsWith(mes)),vv=sm(vendas.map(v=>({valor:+v.total||0}))),
+  comNota=sm(vendas.filter(v=>v.nfce&&['autorizada','nfe'].includes(v.nfce.st)).map(v=>({valor:+v.total||0})));
+ return{N,A,C,P,vA:sm(A),vC:sm(C),vP:sm(P),nfce:A.filter(x=>x.mod==='NFC-e').length,nfe:A.filter(x=>x.mod==='NF-e').length,vendas:vv,cob:vv?Math.round(comNota/vv*100):0,homolog:A.some(x=>x.amb===2)}}
+function vFiscal(){const mes=FS.mes,R=resumoFiscal(mes),Ant=resumoFiscal(mesMais(mes,-1)),[y,m]=mes.split('-').map(Number);
+ const dias=new Date(y,m,0).getDate(),porDia=Array(dias).fill(0);R.A.forEach(x=>{porDia[+x.data.slice(8,10)-1]+=x.valor});const mx=Math.max(1,...porDia);
+ const grp={},fp={};R.A.forEach(x=>{(x.xml?itensXML(x.xml):[]).forEach(i=>{const k=(i.cfop||'—')+'|'+(i.cst||'—');grp[k]=(grp[k]||0)+i.v});
+  (x.pags||[]).forEach(p=>{fp[p.forma]=(fp[p.forma]||0)+(+p.valor||0)})});
+ const dif=(a,b)=>b?` <small class="${a>=b?'pos':'neg'}">${a>=b?'▲':'▼'} ${Math.abs(Math.round((a-b)/b*100))}%</small>`:'';
+ const kp=(t,v,s)=>`<div class="card" style="margin:0"><div class="mut" style="font-size:13px">${t}</div><div style="font-size:22px;font-weight:700;margin-top:2px">${v}</div><div class="mut" style="font-size:12px">${s}</div></div>`;
+ const stN={autorizada:'<span class="pill p-in">autorizada</span>',cancelada:'<span class="pill p-g">cancelada</span>',rejeitada:'<span class="pill p-out">rejeitada</span>',pendente:'<span class="pill p-w">pendente</span>'};
+ return shell(`<h1>Painel fiscal</h1>
+ <div class="card"><div class="mnav"><button data-fsmes="-1" aria-label="Mês anterior">‹</button><h2 style="text-transform:capitalize">${MESES[m-1]} ${y}</h2><button data-fsmes="1" aria-label="Próximo mês">›</button></div></div>
+ ${R.homolog?'<div class="pill p-w" style="display:block;white-space:normal;margin-bottom:10px">Há notas em homologação (teste, sem valor fiscal) neste mês.</div>':''}
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px">
+  ${kp('Notas autorizadas',R.A.length+dif(R.A.length,Ant.A.length),`${R.nfce} NFC-e · ${R.nfe} NF-e`)}
+  ${kp('Valor em notas',brl(R.vA)+dif(R.vA,Ant.vA),'mês anterior '+brl(Ant.vA))}
+  ${kp('Canceladas',R.C.length,brl(R.vC))}
+  ${kp('Sem nota / recusadas',R.P.length,R.P.length?brl(R.vP)+' a resolver':'tudo em dia')}
+  ${kp('Vendas com nota',R.cob+'%','de '+brl(R.vendas)+' vendidos no caixa')}</div>
+ <div class="card"><b>Notas por dia</b><div style="display:flex;align-items:flex-end;gap:2px;height:120px;margin-top:10px" role="img" aria-label="Valor em notas por dia">${porDia.map((v,i)=>`<div title="${i+1}/${pad(m)}: ${brl(v)}" style="flex:1;background:var(--pri,#2563eb);opacity:${v?1:.15};height:${Math.max(2,Math.round(v/mx*100))}%;border-radius:2px 2px 0 0"></div>`).join('')}</div>
+  <div class="mut" style="display:flex;justify-content:space-between;font-size:12px"><span>1</span><span>${Math.ceil(dias/2)}</span><span>${dias}</span></div></div>
+ ${R.P.length?`<div class="card"><b>A resolver (${R.P.length})</b>${R.P.slice(0,30).map(x=>`<div class="li"><div><b>${x.mod}${x.vid?' · venda':''} ${esc(dBR(x.data))} ${esc(x.hora)}</b> · ${brl(x.valor)}<div class="d" style="white-space:normal">${esc(x.msg||'Ainda sem nota')}</div></div>${x.mod==='NFC-e'&&x.vid&&nfOn()?`<button data-nfemit="${esc(x.vid)}">Emitir</button>`:''}</div>`).join('')}</div>`:''}
+ <div class="card rel" id="fsbox"><h3>Relatório fiscal do mês</h3><p class="mut" style="margin:4px 0 0">${esc(S.emp.razao||S.emp.nome)}${S.emp.cnpj?' · CNPJ '+esc(fmtCNPJ(S.emp.cnpj)):''} · ${MESES[m-1]} de ${y}</p>
+  <table><tr class="h"><td colspan="2">Resumo</td></tr><tr><td>NFC-e autorizadas</td><td>${R.nfce}</td></tr><tr><td>NF-e autorizadas</td><td>${R.nfe}</td></tr><tr><td>Valor total das notas autorizadas</td><td>${brl(R.vA)}</td></tr><tr><td>Notas canceladas</td><td>${R.C.length} · ${brl(R.vC)}</td></tr>
+  ${Object.keys(grp).length?`<tr class="h"><td colspan="2">Por CFOP e situação tributária</td></tr>${Object.entries(grp).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{const [c,s]=k.split('|');return `<tr><td>CFOP ${esc(c)} · ${s.length===3?'CSOSN':'CST'} ${esc(s)}</td><td>${brl(v)}</td></tr>`}).join('')}`:''}
+  ${Object.keys(fp).length?`<tr class="h"><td colspan="2">NFC-e por forma de pagamento</td></tr>${Object.entries(fp).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${brl(v)}</td></tr>`).join('')}`:''}</table>
+  <h3 style="margin-top:14px">Notas do mês</h3><div style="overflow-x:auto"><table style="font-size:13px"><tr class="h"><td>Modelo</td><td>Nº</td><td>Data</td><td>Destinatário</td><td>Situação</td><td>Valor</td></tr>
+  ${R.N.filter(x=>x.st==='autorizada'||x.st==='cancelada').map(x=>`<tr><td>${x.mod}</td><td>${esc(String(x.n))}</td><td>${esc(dBR(x.data))}</td><td>${esc(String(x.dest).slice(0,40))}</td><td>${stN[x.st]}</td><td>${brl(x.valor)}</td></tr>`).join('')||'<tr><td colspan="6" class="mut">Nenhuma nota neste mês.</td></tr>'}</table></div>
+  <p class="mut" style="font-size:12px;margin-top:10px">Relatório gerencial a partir das notas emitidas pelo sistema. A escrituração oficial é feita pelo escritório.</p></div>
+ <div class="acts"><button id="fscsv">Planilha (CSV)</button><button id="fsxml">XMLs do mês (.zip)</button><button class="dk" id="fsprint">Gerar PDF / imprimir</button></div>`)}
+function csvFiscal(){const c=v=>{let s=String(v==null?'':v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+ const L=[['Modelo','Numero','Serie','Data','Destinatario','Situacao','Valor','Chave','Ambiente'].map(c).join(';')];
+ notasMes(FS.mes).forEach(x=>L.push([x.mod,x.n,x.serie||'',dBR(x.data),x.dest,x.st,r2(x.valor).toFixed(2).replace('.',','),x.chave?' '+x.chave:'',x.amb===2?'homologacao':'producao'].map(c).join(';')));
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+L.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='notas-'+FS.mes+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
+
+/* DRE gerencial (Simples Nacional) */
+const GDESP=[['Pessoal (salários e encargos)',['folha']],['Ocupação (aluguel, luz, água, internet)',['aluguel','contas']],['Transporte e entregas',['transporte']],['Administrativas (contador e outras)',['contador','outro_out']]];
+const FORA=['mercadoria','fornecedor','das','retirada','equip'];
+function dreCalc(a,m){const pre=a+'-'+pad(m),L=doMes(S.lanc,a,m),loja=usaLoja(),sm=f=>r2(L.filter(f).reduce((t,l)=>t+(+l.valor||0),0));
+ const V=loja?(LJ.vendas||[]).filter(v=>String(v.data).startsWith(pre)):[],brutaLoja=r2(V.reduce((t,v)=>t+(+v.total||0),0)),canc=r2(V.filter(v=>v.cancelada).reduce((t,v)=>t+(+v.total||0),0));
+ const ativ=k=>sm(l=>isFat(l)&&CAT_IN.find(c=>c.id===l.cat).ativ===k&&!(loja&&l.cat==='venda'));
+ const com=r2((loja?brutaLoja:0)+ativ('comercio')),ser=ativ('servico'),ind=ativ('industria'),bruta=r2(com+ser+ind);
+ const aliq=+S.emp.aliqSN||0,dasPago=sm(l=>l.tipo==='out'&&l.cat==='das'),imp=aliq?r2((bruta-canc)*aliq/100):dasPago;
+ const liq=r2(bruta-canc-imp),cm=loja?cmvMes(a,m):{c:sm(l=>l.tipo==='out'&&['mercadoria','fornecedor'].includes(l.cat)),sem:0},custo=r2(cm.c),lb=r2(liq-custo);
+ const conh=GDESP.flatMap(g=>g[1]),grupos=GDESP.map(([t,ks])=>[t,sm(l=>l.tipo==='out'&&(ks.includes(l.cat)||(t.startsWith('Admin')&&!conh.includes(l.cat)&&!FORA.includes(l.cat))))]);
+ const desp=r2(grupos.reduce((t,g)=>t+g[1],0)),res=r2(lb-desp);
+ return{com,ser,ind,bruta,canc,imp,liq,custo,sem:cm.sem,lb,grupos,desp,res,ret:sm(l=>l.tipo==='out'&&l.cat==='retirada'),inv:sm(l=>l.tipo==='out'&&l.cat==='equip'),aliq,dasPago}}
+function somaDre(L){const z=dreCalc(S.ano,S.mes),o={};for(const k of Object.keys(z))if(typeof z[k]==='number')o[k]=r2(L.reduce((t,x)=>t+x[k],0));o.grupos=GDESP.map((g,i)=>[g[0],r2(L.reduce((t,x)=>t+x.grupos[i][1],0))]);return o}
+function blocoDRE(){const a=S.ano,m=S.mes,D=dreCalc(a,m),pa=m===1?[a-1,12]:[a,m-1],P=dreCalc(...pa),Y=somaDre(Array.from({length:m},(_,i)=>i+1===m?D:dreCalc(a,i+1)));
+ const av=v=>D.bruta?(Math.round(v/D.bruta*1000)/10).toLocaleString('pt-BR')+'%':'—';
+ const ln=(t,k,cls='',neg=false,g=null)=>{const f=o=>g!==null?o.grupos[g][1]:o[k],s=v=>(neg&&v?'(':'')+brl(v)+(neg&&v?')':'');return `<tr${cls?` class="${cls}"`:''}><td>${t}</td><td>${s(f(D))}</td><td class="mut">${av(f(D))}</td><td>${s(f(P))}</td><td>${s(f(Y))}</td></tr>`};
+ const mb=D.liq?Math.round(D.lb/D.liq*100):0,ml=D.bruta?Math.round(D.res/D.bruta*100):0,pe=D.lb>0&&D.liq>0?r2(D.desp/(D.lb/D.liq)):0;
+ return `<div class="card rel" id="drebox"><h3>DRE gerencial</h3><p class="mut" style="margin:4px 0 0">${esc(S.emp.razao||S.emp.nome)} · Simples Nacional · ${MESES[m-1]} de ${a}</p>
+ <div style="overflow-x:auto"><table style="font-size:14px"><tr class="h"><td></td><td>${MESES[m-1].slice(0,3)}/${a}</td><td>AV</td><td>${MESES[pa[1]-1].slice(0,3)}/${pa[0]}</td><td>Acum. ${a}</td></tr>
+ ${D.com||P.com||Y.com?ln('Venda de mercadorias','com'):''}${D.ser||P.ser||Y.ser?ln('Prestação de serviços','ser'):''}${D.ind||P.ind||Y.ind?ln('Produtos fabricados','ind'):''}
+ ${ln('Receita bruta','bruta','t')}${D.canc||P.canc||Y.canc?ln('(−) Vendas canceladas e devoluções','canc','',true):''}${ln(D.aliq?`(−) Simples Nacional (estimado ${String(D.aliq).replace('.',',')}%)`:'(−) Simples Nacional (DAS pago no mês)','imp','',true)}
+ ${ln('= Receita líquida','liq','t')}${ln(usaLoja()?'(−) Custo das mercadorias vendidas':'(−) Custo de mercadorias e materiais','custo','',true)}${ln('= Lucro bruto','lb','t')}
+ ${GDESP.map((g,i)=>D.grupos[i][1]||P.grupos[i][1]||Y.grupos[i][1]?ln('(−) '+g[0],'','',true,i):'').join('')}${ln('= Total das despesas operacionais','desp','',true)}${ln('= Resultado do período','res','t')}</table></div>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:12px">
+  <div><div class="mut" style="font-size:12px">Margem bruta</div><b>${mb}%</b></div><div><div class="mut" style="font-size:12px">Margem líquida</div><b class="${ml<0?'neg':''}">${ml}%</b></div>
+  <div><div class="mut" style="font-size:12px">Ponto de equilíbrio</div><b>${pe?brl(pe):'—'}</b></div><div><div class="mut" style="font-size:12px">Retiradas dos sócios</div><b>${brl(D.ret)}</b></div>
+  ${D.inv?`<div><div class="mut" style="font-size:12px">Investimentos (equip.)</div><b>${brl(D.inv)}</b></div>`:''}</div>
+ ${D.sem?`<p class="mut" style="font-size:13px">${D.sem} item(ns) vendidos sem custo cadastrado ficaram fora do custo.</p>`:''}
+ <p class="mut" style="font-size:12px;margin-top:10px">Gerencial, pelo regime de competência das vendas. Retiradas e compra de equipamentos ficam fora do resultado. A apuração oficial é feita pelo escritório.</p></div>
+ <div class="card"><label>Alíquota efetiva do Simples (%)<input id="dreal" inputmode="decimal" placeholder="Pergunte ao escritório. Ex.: 6,5" value="${D.aliq?String(D.aliq).replace('.',','):''}"></label><div class="mut" style="font-size:13px;margin-top:6px">${D.aliq?'O imposto da DRE é estimado com essa alíquota.':'Sem alíquota, a DRE usa o DAS que foi pago no mês.'}</div></div>
+ <div class="acts"><button class="dk" id="dreprint">Gerar PDF / imprimir</button></div>`}
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('button');if(!t||!S.emp)return;
+ if(t.dataset.fsmes){FS.mes=mesMais(FS.mes,+t.dataset.fsmes);render();return}
+ if(t.id==='fsprint'){const r=$('#fsbox');if(r)imprimir(r.outerHTML,'p-a4');return}
+ if(t.id==='fscsv'){csvFiscal();return}
+ if(t.id==='fsxml'){baixarZip(arqsXML(LJ.vendas,NT.lista,FS.mes),'XML-'+soDig(S.emp.cnpj||'')+'-'+FS.mes+'.zip');return}
+ if(t.id==='dreprint'){const r=$('#drebox');if(r)imprimir(r.outerHTML,'p-a4');return}});
+document.addEventListener('change',e=>{if(!S.emp||e.target.id!=='dreal')return;const v=Math.round((parseFloat(String(e.target.value).replace(',','.'))||0)*100)/100;
+ if(v<0||v>33){toast('Informe uma alíquota entre 0 e 33%');return}API.saveEmp(S.user.uid,{aliqSN:v}).then(()=>{S.emp.aliqSN=v;render()}).catch(x=>toast(errMsg(x)))});
+/* Simples com loja: receitas por atividade pela venda (competência), igual à DRE */
+function relDados(L){const r=relatorioDados(L);if(!(ehSimples()&&usaLoja()))return r;
+ const pre=S.ano+'-'+pad(S.mes),V=(LJ.vendas||[]).filter(v=>!v.cancelada&&String(v.data).startsWith(pre)),sv=A=>A.reduce((t,v)=>t+(+v.total||0),0),
+  cn=sv(V.filter(v=>v.nfce&&['autorizada','nfe'].includes(v.nfce.st))),o=L.filter(l=>isFat(l)&&l.cat!=='venda'&&CAT_IN.find(c=>c.id===l.cat).ativ==='comercio'),so=f=>o.filter(f).reduce((t,l)=>t+(+l.valor||0),0);
+ r.comercio=[r2(sv(V)-cn+so(l=>!l.nota)),r2(cn+so(l=>l.nota))];return r}
 /* barra de cima, menu lateral e ações rápidas */
 function topoLoja(){const e=S.emp;return `<header class="lt"><div class="lt-in">
  <button class="lt-b" id="pnmenu" aria-label="Abrir menu" aria-expanded="${PN.menu}">${IC.menu}</button>
@@ -2340,7 +2441,7 @@ function gaveta(){const e=S.emp,ini=(e.nome||'?').trim().split(/\s+/).map(w=>w[0
  ${g('Vendas',[['vender','vender','Vender (caixa)'],['vendas','vendas','Vendas'],['fiado','fiado','Contas a receber']])}
  ${g('Cadastros',[['produtos','produtos','Produtos e estoque'],['clientes','clientes','Clientes']])}
  ${g('Financeiro',[['despesa','despesa','Nova despesa'],['recebi','recebi','Recebi dinheiro'],['pagar','pagar','Contas a pagar'],['receber','receber','Contas a receber'],['extrato','caixa','Fluxo de caixa'],['relatorio','relatorio','Relatório do mês']])}
- ${!fiscalOk()?'':g('Notas fiscais',[['nfce','nfce','Nota do caixa (NFC-e)'],['nfe','nfe','NF-e (modelo 55)'],['nfe:nova','nfe','Nova NF-e']])}`}</nav>
+ ${!fiscalOk()?'':g('Notas fiscais',[['fiscal','relatorio','Painel fiscal'],['nfce','nfce','Nota do caixa (NFC-e)'],['nfe','nfe','NF-e (modelo 55)'],['nfe:nova','nfe','Nova NF-e']])}`}</nav>
  <button class="gav-sair" id="sair">${IC.sair}<span>Sair</span></button></aside>`}
 
 /* busca Ctrl+K */
@@ -2548,8 +2649,8 @@ function render(){
  if(S.isAdmin){$('#app').innerHTML=vAdmin();bindAdmin();return}
  if(!S.emp)return emailOk()?telaOnboarding():telaVerifique();
  if(S.emp.bloqueado)return telaBloqueado();
- const h=location.hash.slice(1);S.tab=[...abas().map(x=>x[0]),'pagar','receber',...(usaLoja()?['vendas','extrato','relatorio','ajuda',...(fiscalOk()?['nfce','nfe']:[])]:[])].includes(h)?h:'inicio';
- $('#app').innerHTML=({vender:vVender,produtos:vProdutos,vendas:vVendas,mais:vMais,nfce:vNFCe,nfe:vNFe,inicio:vInicio,agenda:vAgenda,os:vOS,fixos:vFixos,fiado:vFiado,pagar:vPagar,receber:vReceber,clientes:vClientes,extrato:vExtrato,relatorio:vRelatorio,ajuda:vAjuda})[S.tab]();
+ const h=location.hash.slice(1);S.tab=[...abas().map(x=>x[0]),'pagar','receber',...(usaLoja()?['vendas','extrato','relatorio','ajuda',...(fiscalOk()?['nfce','nfe','fiscal']:[])]:[])].includes(h)?h:'inicio';
+ $('#app').innerHTML=({vender:vVender,produtos:vProdutos,vendas:vVendas,mais:vMais,nfce:vNFCe,fiscal:vFiscal,nfe:vNFe,inicio:vInicio,agenda:vAgenda,os:vOS,fixos:vFixos,fiado:vFiado,pagar:vPagar,receber:vReceber,clientes:vClientes,extrato:vExtrato,relatorio:vRelatorio,ajuda:vAjuda})[S.tab]();
  if(S.tab==='vender'){focoPDV();if(nfOn()&&Date.now()-NFS.t>30000)pingNF()}
  const dc=$('#daschk');if(dc)dc.onchange=async()=>{S.emp.dasLembrete=dc.checked;await API.saveEmp(S.user.uid,{dasLembrete:dc.checked});toast('Preferência salva')};
 }
