@@ -1779,6 +1779,7 @@ function vNFCe(){const e=S.emp,P=nfPendentes(),t=NFX.teste,mes=hoje().slice(0,7)
   <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="nfimp" ${e.nfceImp!==false?'checked':''} style="width:20px;height:20px"> Imprimir a nota logo que for autorizada</label>
   <label style="margin-top:4px">Chave do programa da nota (aparece no computador do balcão ao instalar)<input id="nfchave" autocomplete="off" value="${esc(agChave())}" placeholder="Ex.: 4F7K-9QX2-…"></label><details><summary class="mut" style="cursor:pointer">Avançado</summary><label style="margin-top:8px">Endereço do programa da nota<input id="nfurl" value="${esc(nfUrl())}"></label></details></div>`:''}</div>
  ${e.nfceOn?`<div class="card"><b>Conexão</b><div id="nfteste" class="mut" style="margin-top:6px">${t?t:'Toque em testar no computador do balcão.'}</div><button id="nftestar" style="margin-top:10px">Testar programa e SEFAZ</button></div>
+ ${cardAmbNF()}
  <div class="card"><b>Pendentes (${P.length})</b>${P.length?`<div style="margin-top:8px">${P.map(v=>`<div class="li"><div><b>Venda nº ${v.num}</b> · ${dBR(v.data)} ${esc(v.hora||'')} · ${brl(v.total)}<div class="d">${esc(((v.nfce||{}).msg||'Ainda não emitida').slice(0,120))}</div></div><button data-nfemit="${esc(v.id)}" ${NFX.busy[v.id]?'disabled':''}>${NFX.busy[v.id]?'Emitindo…':'Emitir'}</button></div>`).join('')}</div>${P.length>1?'<button class="pri w" id="nftodas" style="margin-top:10px">Emitir todas</button>':''}`:'<div class="mut" style="margin-top:6px">Nenhuma venda sem nota. 👍</div>'}</div>
  <div class="card"><b>XML para a contabilidade</b><div class="mut" style="margin-top:6px">${aut} NFC-e emitida(s) em ${mes.slice(5)}/${mes.slice(0,4)}. O escritório também baixa as notas pelo painel dele.</div><label style="margin-top:10px">Mês<input type="month" id="nfmes" value="${mes}"></label><button id="nfxml" style="margin-top:10px">Baixar XMLs do mês (NFC-e e NF-e, .zip)</button></div>`:''}`)}
 async function testarAgente(){NFX.teste='Testando…';render();
@@ -2459,7 +2460,7 @@ async function cifrarCSC(pubB64,cnpj,campo,txt){const s=crypto.subtle,te=new Tex
  const ct=await s.encrypt({name:'AES-GCM',iv,additionalData:te.encode(soDig(cnpj)+'|'+campo)},k,te.encode(txt));
  return {epk:b64u(await s.exportKey('spki',eph.publicKey)),iv:b64u(iv),ct:b64u(ct)}}
 const NFR={t:0,emp:0};
-async function syncNF(st){if(!st||!S.emp||S.isAdmin||S.modo)return;const pat={},agora=new Date().toISOString();
+async function syncNF(st){if(!st||!S.emp||S.isAdmin||S.modo)return;const prevAmb=NFS.st&&NFS.st.ambiente;NFS.st=st;const pat={},agora=new Date().toISOString();
  if(st.pub&&st.pub!==S.emp.nfPub)pat.nfPub=st.pub;
  if(Date.now()-NFR.emp>120000){NFR.emp=Date.now();try{const e=await API.getEmp(S.user.uid);if(e)S.emp.nfcfg=e.nfcfg}catch(x){}}
  const c=S.emp.nfcfg,ap=S.emp.nfAplicada;
@@ -2472,12 +2473,12 @@ async function syncNF(st){if(!st||!S.emp||S.isAdmin||S.modo)return;const pat={},
  const ag=S.emp.nfAgente||{};
  if(pat.nfAplicada||pat.nfPub||Date.now()-NFR.t>600000||ag.ambiente!==st.ambiente||ag.versao!==st.versao){NFR.t=Date.now();
   pat.nfAgente={versao:String(st.versao||''),ambiente:st.ambiente||'',serie:st.serie||'',proximo:st.proximo||'',cert:st.certificado_ate||'',visto:agora}}
- if(Object.keys(pat).length){try{await API.saveEmp(S.user.uid,pat);Object.assign(S.emp,pat)}catch(x){}}}
+ if(Object.keys(pat).length){try{await API.saveEmp(S.user.uid,pat);Object.assign(S.emp,pat)}catch(x){}}NFS.st=st;if(S.tab==='nfce'&&prevAmb!==st.ambiente)render()}
 const nfQuando=t=>{if(!t)return '';const m=Math.round((Date.now()-Date.parse(t))/60000);return m<1?'agora':m<60?'há '+m+' min':m<1440?'há '+Math.round(m/60)+' h':'em '+new Date(t).toLocaleDateString('pt-BR')};
 const nfAmb=a=>a==='producao'?'<span class="pill p-in">Produção</span>':'<span class="pill p-w">Homologação</span>';
-function fichaNota(e){const a=e.nfAgente,c=e.nfcfg||{},ap=e.nfAplicada,amb=c.ambiente||(a&&a.ambiente)||'homologacao';
+function fichaNota(e){const a=e.nfAgente,c=e.nfcfg||{},ap=e.nfAplicada,amb=(a&&a.ambiente)||c.ambiente||'homologacao';
  const f=(n,l,v,x='')=>`<label>${l}<input name="${n}" value="${esc(v==null?'':String(v))}" ${x}></label>`;
- const est=!c.versao?'':!ap||ap.versao!==c.versao?'<div class="pill p-w" style="display:block;white-space:normal;margin:10px 0">Configuração salva. Vai para a loja quando o caixa do balcão abrir (com internet).</div>'
+ const est=ap&&ap.porLoja&&(!c.versao||ap.versao>c.versao)?`<div class="pill p-w" style="display:block;white-space:normal;margin:10px 0">A loja mudou o ambiente para ${ap.ambiente==='producao'?'Produção':'Homologação'} ${nfQuando(ap.em)}.</div>`:!c.versao?'':!ap||ap.versao!==c.versao?'<div class="pill p-w" style="display:block;white-space:normal;margin:10px 0">Configuração salva. Vai para a loja quando o caixa do balcão abrir (com internet).</div>'
   :ap.erro?`<div class="err" style="margin:10px 0">A loja recusou a configuração: ${esc(ap.erro)}</div>`
   :`<div class="ok" style="margin:10px 0">Aplicada na loja ${nfQuando(ap.em)}: ${ap.ambiente==='producao'?'Produção':'Homologação'} · próxima NFC-e nº ${esc(String(ap.proximo||''))}${ap.aviso?' · '+esc(ap.aviso):''}</div>`;
  return `<div class="minis"><div class="mini"><div class="mut">Programa da loja</div><div class="v">${a?nfAmb(a.ambiente):'—'}</div><small class="mut">${a?'versão '+esc(a.versao)+' · visto '+nfQuando(a.visto):'Ainda não conectou. Precisa do programa 1.2 no computador do balcão.'}</small></div>
@@ -2505,8 +2506,22 @@ document.addEventListener('submit',async ev=>{const fm=ev.target;if(fm.id!=='gen
   if(csc){if(!/^[A-Za-z0-9]{16,36}$/.test(csc))return err('O CSC tem de 16 a 36 letras e números.');if(!id)return err('Informe o ID junto com o CSC.');if(!e.nfPub)return err('O programa da loja ainda não conectou.');
    c['csc_'+s]=await cifrarCSC(e.nfPub,e.cnpj,'csc_'+s,csc)}}}catch(x){return err('Não consegui cifrar o CSC neste navegador.')}
  const vai=()=>salvarEsc(e.uid,{nfcfg:c},'Salvo. Vai para a loja quando o caixa abrir.');
- const antes=(e.nfcfg&&e.nfcfg.ambiente)||(e.nfAgente&&e.nfAgente.ambiente)||'homologacao';
+ const antes=(e.nfAgente&&e.nfAgente.ambiente)||(e.nfcfg&&e.nfcfg.ambiente)||'homologacao';
  if(c.ambiente==='producao'&&antes!=='producao')confirmar('Mudar '+(e.nome||'a empresa')+' para PRODUÇÃO? Daí em diante as notas têm valor fiscal.',vai,'Mudar para produção');else vai()},true);
+/* Ambiente da nota trocado pela própria loja (no computador do balcão) */
+function cardAmbNF(){const st=NFS.st;if(!st&&Date.now()-NFS.t>15000)setTimeout(pingNF,50);const a=st&&st.ambiente;
+ return `<div class="card"><b>Ambiente da nota</b><div class="mut" style="margin-top:6px">${!st?'Abra esta tela no computador do balcão para ver e trocar o ambiente.':a==='producao'?'<b>Produção</b>: as notas têm valor fiscal.':'<b>Homologação</b>: notas de teste, sem valor fiscal.'}</div>
+ ${st&&st.cfgv!==undefined&&!S.modo?`<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button data-nfamb="homologacao" aria-pressed="${a!=='producao'}" ${a!=='producao'?'class="pri"':''}>Homologação (teste)</button><button data-nfamb="producao" aria-pressed="${a==='producao'}" ${a==='producao'?'class="pri"':''}>Produção</button></div>`
+ :st?'<div class="mut" style="margin-top:6px;font-size:13px">Para trocar por aqui, atualize o programa da nota para a versão 1.2.</div>':''}</div>`}
+async function trocarAmbNF(amb){if(!NFS.st||NFS.st.ambiente===amb)return;
+ const go=async()=>{try{const v=Date.now(),r=await agente('/config',{versao:v,ambiente:amb},20000);
+  if(!r.ok){toast(r.erro||'O programa da nota recusou a troca.');return}
+  const agora=new Date().toISOString(),pat={nfAplicada:{versao:v,em:agora,ambiente:r.ambiente,proximo:r.proximo||'',aviso:'',porLoja:true},nfAgente:{...(S.emp.nfAgente||{}),ambiente:r.ambiente,proximo:r.proximo||'',visto:agora}};
+  NFS.st={...NFS.st,ambiente:r.ambiente,proximo:r.proximo,cfgv:v};try{await API.saveEmp(S.user.uid,pat);Object.assign(S.emp,pat)}catch(x){}
+  NFX.teste=null;render();toast(r.ambiente==='producao'?'Pronto: notas em PRODUÇÃO, com valor fiscal.':'Pronto: notas em homologação (teste).')}catch(x){toast(errMsg(x))}};
+ if(amb==='producao')confirmar('Passar a emitir notas em PRODUÇÃO? Daí em diante elas têm valor fiscal.',go,'Mudar para produção');
+ else confirmar('Voltar para HOMOLOGAÇÃO? As próximas notas serão de teste, sem valor fiscal.',go,'Voltar para teste')}
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('button[data-nfamb]');if(t&&S.emp&&!S.isAdmin)trocarAmbNF(t.dataset.nfamb)});
 /* barra de cima, menu lateral e ações rápidas */
 function topoLoja(){const e=S.emp;return `<header class="lt"><div class="lt-in">
  <button class="lt-b" id="pnmenu" aria-label="Abrir menu" aria-expanded="${PN.menu}">${IC.menu}</button>
