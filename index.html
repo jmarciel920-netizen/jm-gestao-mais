@@ -1695,7 +1695,7 @@ const nfUrl=()=>String(S.emp.nfceUrl||'http://127.0.0.1:8765').replace(/\/+$/,''
 /* status do programa da nota no caixa: avisa quando ele para */
 const NFS={ok:null,t:0};
 const chipNF=()=>nfOn()?`<div id="nfstat" role="status" style="font-size:13px;margin:-4px 0 8px;${NFS.ok===false?'color:var(--neg,#b42318);font-weight:600':'color:var(--mut,#667085)'}">${NFS.ok===false?'⚠ Programa da nota parado: as notas ficam pendentes. Reinicie o computador ou abra iniciar.bat.':NFS.ok?'● Nota fiscal ligada':'Conferindo o programa da nota…'}</div>`:'';
-async function pingNF(){if(!nfOn()||!S.emp)return;NFS.t=Date.now();try{await agente('/status',null,4000);NFS.ok=true}catch(e){NFS.ok=false}const el=document.getElementById('nfstat');if(el)el.outerHTML=chipNF()}
+async function pingNF(){if(!nfOn()||!S.emp)return;NFS.t=Date.now();let st=null;try{st=await agente('/status',null,4000);NFS.ok=true}catch(e){NFS.ok=false}if(st)syncNF(st);const el=document.getElementById('nfstat');if(el)el.outerHTML=chipNF()}
 setInterval(()=>{if(S.tab==='vender'&&!document.hidden&&nfOn())pingNF()},60000);
 async function agente(path,body,ms=15000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
  try{const h={'X-JM-Chave':agChave()};if(body)h['Content-Type']='application/json';const r=await fetch(nfUrl()+path,{method:body?'POST':'GET',headers:h,body:body?JSON.stringify(body):undefined,signal:c.signal});
@@ -2446,6 +2446,67 @@ async function executarZerar(){const msg=t=>{const e=$('#zrmsg');if(e)e.innerHTM
  catch(x){b.disabled=false;msg('<div class="err">Parou no meio: '+esc(errMsg(x))+'. O que já saiu está na cópia baixada. Toque de novo para continuar.</div>')}}
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('button');if(!t||!S.emp||S.isAdmin)return;
  if(t.id==='zerarteste'){pedirZerar();return}if(t.id==='zrgo'){executarZerar();return}});
+/* ===================== NOTA FISCAL CONFIGURADA PELO ESCRITÓRIO ===================== */
+// O escritório grava empresas/{uid}.nfcfg; o site do balcão entrega ao programa da nota (POST /config).
+// CSC vai cifrado (ECDH P-256 + AES-GCM) para a chave pública do programa; só aquele computador abre.
+const b64u=u=>btoa(String.fromCharCode(...new Uint8Array(u))),ub64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function cifrarCSC(pubB64,cnpj,campo,txt){const s=crypto.subtle,te=new TextEncoder();
+ const pub=await s.importKey('spki',ub64(pubB64),{name:'ECDH',namedCurve:'P-256'},false,[]);
+ const eph=await s.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
+ const hk=await s.importKey('raw',await s.deriveBits({name:'ECDH',public:pub},eph.privateKey,256),'HKDF',false,['deriveKey']);
+ const k=await s.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(32),info:te.encode('JM-NFCe-CSC-v1')},hk,{name:'AES-GCM',length:256},false,['encrypt']);
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const ct=await s.encrypt({name:'AES-GCM',iv,additionalData:te.encode(soDig(cnpj)+'|'+campo)},k,te.encode(txt));
+ return {epk:b64u(await s.exportKey('spki',eph.publicKey)),iv:b64u(iv),ct:b64u(ct)}}
+const NFR={t:0,emp:0};
+async function syncNF(st){if(!st||!S.emp||S.isAdmin||S.modo)return;const pat={},agora=new Date().toISOString();
+ if(st.pub&&st.pub!==S.emp.nfPub)pat.nfPub=st.pub;
+ if(Date.now()-NFR.emp>120000){NFR.emp=Date.now();try{const e=await API.getEmp(S.user.uid);if(e)S.emp.nfcfg=e.nfcfg}catch(x){}}
+ const c=S.emp.nfcfg,ap=S.emp.nfAplicada;
+ if(c&&+c.versao>(+st.cfgv||0)&&!(ap&&ap.versao===c.versao&&ap.erro&&Date.now()-Date.parse(ap.em)<600000)){
+  try{const r=await agente('/config',c,20000);
+   if(r.ok){pat.nfAplicada={versao:c.versao,em:agora,ambiente:r.ambiente,proximo:r.proximo||'',aviso:String(r.aviso||'').slice(0,200)};st={...st,ambiente:r.ambiente,proximo:r.proximo,cfgv:c.versao};
+    toast('Nota fiscal: configuração do escritório aplicada ('+(r.ambiente==='producao'?'PRODUÇÃO':'homologação')+').')}
+   else pat.nfAplicada={versao:c.versao,em:agora,erro:String(r.erro||'recusada').slice(0,200)}}
+  catch(x){pat.nfAplicada={versao:c.versao,em:agora,erro:String(x.message||x).slice(0,200)}}}
+ const ag=S.emp.nfAgente||{};
+ if(pat.nfAplicada||pat.nfPub||Date.now()-NFR.t>600000||ag.ambiente!==st.ambiente||ag.versao!==st.versao){NFR.t=Date.now();
+  pat.nfAgente={versao:String(st.versao||''),ambiente:st.ambiente||'',serie:st.serie||'',proximo:st.proximo||'',cert:st.certificado_ate||'',visto:agora}}
+ if(Object.keys(pat).length){try{await API.saveEmp(S.user.uid,pat);Object.assign(S.emp,pat)}catch(x){}}}
+const nfQuando=t=>{if(!t)return '';const m=Math.round((Date.now()-Date.parse(t))/60000);return m<1?'agora':m<60?'há '+m+' min':m<1440?'há '+Math.round(m/60)+' h':'em '+new Date(t).toLocaleDateString('pt-BR')};
+const nfAmb=a=>a==='producao'?'<span class="pill p-in">Produção</span>':'<span class="pill p-w">Homologação</span>';
+function fichaNota(e){const a=e.nfAgente,c=e.nfcfg||{},ap=e.nfAplicada,amb=c.ambiente||(a&&a.ambiente)||'homologacao';
+ const f=(n,l,v,x='')=>`<label>${l}<input name="${n}" value="${esc(v==null?'':String(v))}" ${x}></label>`;
+ const est=!c.versao?'':!ap||ap.versao!==c.versao?'<div class="pill p-w" style="display:block;white-space:normal;margin:10px 0">Configuração salva. Vai para a loja quando o caixa do balcão abrir (com internet).</div>'
+  :ap.erro?`<div class="err" style="margin:10px 0">A loja recusou a configuração: ${esc(ap.erro)}</div>`
+  :`<div class="ok" style="margin:10px 0">Aplicada na loja ${nfQuando(ap.em)}: ${ap.ambiente==='producao'?'Produção':'Homologação'} · próxima NFC-e nº ${esc(String(ap.proximo||''))}${ap.aviso?' · '+esc(ap.aviso):''}</div>`;
+ return `<div class="minis"><div class="mini"><div class="mut">Programa da loja</div><div class="v">${a?nfAmb(a.ambiente):'—'}</div><small class="mut">${a?'versão '+esc(a.versao)+' · visto '+nfQuando(a.visto):'Ainda não conectou. Precisa do programa 1.2 no computador do balcão.'}</small></div>
+  <div class="mini"><div class="mut">Próxima NFC-e</div><div class="v">${a&&a.proximo?'nº '+esc(String(a.proximo)):'—'}</div><small class="mut">${a&&a.serie?'série '+esc(String(a.serie)):''}</small></div>
+  <div class="mini ${a&&a.cert&&a.cert<addDia(hoje(),30)?'al':''}"><div class="mut">Certificado A1</div><div class="v">${a&&a.cert?esc(a.cert.split('-').reverse().join('/')):'—'}</div><small class="mut">validade</small></div></div>
+ ${est}
+ <form id="genota" class="ge-form" autocomplete="off">
+  <div style="grid-column:1/-1"><b>Ambiente</b>
+   <label class="sw-row"><span><b>Homologação</b><small>Testes. As notas não têm valor fiscal.</small></span><input type="radio" name="ambiente" value="homologacao" ${amb!=='producao'?'checked':''}></label>
+   <label class="sw-row"><span><b>Produção</b><small>Notas valendo, com valor fiscal.</small></span><input type="radio" name="ambiente" value="producao" ${amb==='producao'?'checked':''}></label></div>
+  ${f('serie','Série da NFC-e',c.serie||(a&&a.serie)||1,'inputmode="numeric" maxlength="3"')}${f('proximo','Próxima NFC-e nº (opcional)','','inputmode="numeric" placeholder="Segue a numeração"')}
+  ${f('serie_nfe','Série da NF-e',c.serie_nfe||1,'inputmode="numeric" maxlength="3"')}${f('proximo_nfe','Próxima NF-e nº (opcional)','','inputmode="numeric" placeholder="Segue a numeração"')}
+  <div style="grid-column:1/-1;margin-top:6px"><b>CSC (código do QR Code, do portal da SEFAZ)</b><div class="mut" style="font-size:13px">${e.nfPub?'Deixe o CSC vazio para manter o que já está na loja. Ele é cifrado aqui e só o computador da loja consegue abrir.':'Os campos de CSC liberam quando o programa 1.2 da loja conectar.'}</div></div>
+  ${f('idCSC_hom','ID do CSC de homologação',c.idCSC_hom,'inputmode="numeric"')}${f('csc_hom','CSC de homologação','',`type="password" autocomplete="new-password" ${e.nfPub?'':'disabled'}`)}
+  ${f('idCSC_prod','ID do CSC de produção',c.idCSC_prod,'inputmode="numeric"')}${f('csc_prod','CSC de produção','',`type="password" autocomplete="new-password" ${e.nfPub?'':'disabled'}`)}
+  <p class="mut" style="grid-column:1/-1;font-size:13px;margin:0">A Inscrição Estadual usada é a da aba Empresa: ${e.ie?esc(e.ie):'<b>não informada</b>'}.</p>
+  <div id="gnerr" style="grid-column:1/-1"></div><button class="pri" type="submit" style="grid-column:1/-1">Salvar e mandar para a loja</button></form>`}
+document.addEventListener('submit',async ev=>{const fm=ev.target;if(fm.id!=='genota')return;ev.preventDefault();
+ const e=S.admin.emps.find(x=>x.uid===S.admin.sel);if(!e)return;const d=Object.fromEntries(new FormData(fm)),err=t=>{$('#gnerr').innerHTML='<div class="err">'+esc(t)+'</div>'};
+ const n=(v,mx)=>{v=String(v||'').trim();if(!v)return '';return /^\d+$/.test(v)&&+v>=1&&+v<=mx?+v:NaN};
+ const c={versao:Date.now(),ambiente:d.ambiente==='producao'?'producao':'homologacao',ie:soDig(e.ie||''),serie:n(d.serie,999),proximo:n(d.proximo,999999999),serie_nfe:n(d.serie_nfe,999),proximo_nfe:n(d.proximo_nfe,999999999)};
+ if([c.serie,c.proximo,c.serie_nfe,c.proximo_nfe].some(Number.isNaN))return err('Série e números: só números inteiros.');
+ if(!c.ie)return err('Informe a Inscrição Estadual na aba Empresa antes.');
+ try{for(const s of ['hom','prod']){const csc=String(d['csc_'+s]||'').trim(),id=soDig(d['idCSC_'+s]||'');if(id)c['idCSC_'+s]=id;
+  if(csc){if(!/^[A-Za-z0-9]{16,36}$/.test(csc))return err('O CSC tem de 16 a 36 letras e números.');if(!id)return err('Informe o ID junto com o CSC.');if(!e.nfPub)return err('O programa da loja ainda não conectou.');
+   c['csc_'+s]=await cifrarCSC(e.nfPub,e.cnpj,'csc_'+s,csc)}}}catch(x){return err('Não consegui cifrar o CSC neste navegador.')}
+ const vai=()=>salvarEsc(e.uid,{nfcfg:c},'Salvo. Vai para a loja quando o caixa abrir.');
+ const antes=(e.nfcfg&&e.nfcfg.ambiente)||(e.nfAgente&&e.nfAgente.ambiente)||'homologacao';
+ if(c.ambiente==='producao'&&antes!=='producao')confirmar('Mudar '+(e.nome||'a empresa')+' para PRODUÇÃO? Daí em diante as notas têm valor fiscal.',vai,'Mudar para produção');else vai()},true);
 /* barra de cima, menu lateral e ações rápidas */
 function topoLoja(){const e=S.emp;return `<header class="lt"><div class="lt-in">
  <button class="lt-b" id="pnmenu" aria-label="Abrir menu" aria-expanded="${PN.menu}">${IC.menu}</button>
@@ -2561,11 +2622,11 @@ function vAdmin(){const A=S.admin,ano=new Date().getFullYear(),E=A.emps,q=chaveN
  </main>`}
 
 function vAdminDet(){const e=S.admin.emps.find(x=>x.uid===S.admin.sel);if(!e)return '';const ab=GE.aba;
- const abas=[['resumo','Resumo'],['modulos','Módulos'],['empresa','Empresa'],['acesso','Acesso e plano'],['lanc','Lançamentos']];
+ const abas=[['resumo','Resumo'],['modulos','Módulos'],['empresa','Empresa'],...(modOn(e,'fiscal')?[['nota','Nota fiscal']]:[]),['acesso','Acesso e plano'],['lanc','Lançamentos']];
  return `<section class="card ficha" id="det"><div class="ge-hd"><div><h2>${esc(e.nome||'(sem nome)')}</h2><div class="mut">${esc(e.email||'')}${e.cnpj?' · CNPJ '+esc(fmtCNPJ(e.cnpj)):''}</div></div>
   <div style="display:flex;gap:8px;align-items:center">${e.bloqueado?'<span class="pill p-out">Bloqueado</span>':'<span class="pill p-in">Ativo</span>'}<button data-vercomo="${esc(e.uid)}" style="min-height:40px">Ver como o cliente</button><button id="fechadet" style="min-height:40px">Fechar</button></div></div>
   <div class="tabs-f" role="tablist">${abas.map(([k,t])=>`<button role="tab" aria-selected="${ab===k}" class="${ab===k?'on':''}" data-geaba="${k}">${t}</button>`).join('')}</div>
-  <div class="ficha-c">${({resumo:fichaResumo,modulos:fichaModulos,empresa:fichaEmpresa,acesso:fichaAcesso,lanc:fichaLanc})[ab](e)}</div></section>`}
+  <div class="ficha-c">${({resumo:fichaResumo,modulos:fichaModulos,empresa:fichaEmpresa,nota:fichaNota,acesso:fichaAcesso,lanc:fichaLanc}[ab]||fichaResumo)(e)}</div></section>`}
 const navMes=()=>`<div class="mnav" style="margin:4px 0 12px"><button data-ames="-1" aria-label="Mês anterior">‹</button><h3 style="text-transform:capitalize">${MESES[S.mes-1]} ${S.ano}</h3><button data-ames="1" aria-label="Próximo mês">›</button></div>`;
 function fichaResumo(e){const L=S.admin.lanc||[],LM=doMes(L,S.ano,S.mes),r=relatorioDados(LM),m=S.ano+'-'+pad(S.mes),D=GE.det;
  const kp=(t,v,s,cl='')=>`<div class="mini ${cl}"><div class="mut">${t}</div><div class="v">${v}</div>${s?`<small class="mut">${s}</small>`:''}</div>`;
