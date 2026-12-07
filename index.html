@@ -2522,6 +2522,74 @@ async function trocarAmbNF(amb){if(!NFS.st||NFS.st.ambiente===amb)return;
  if(amb==='producao')confirmar('Passar a emitir notas em PRODUÇÃO? Daí em diante elas têm valor fiscal.',go,'Mudar para produção');
  else confirmar('Voltar para HOMOLOGAÇÃO? As próximas notas serão de teste, sem valor fiscal.',go,'Voltar para teste')}
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('button[data-nfamb]');if(t&&S.emp&&!S.isAdmin)trocarAmbNF(t.dataset.nfamb)});
+/* ===================== OFICINA+: checklist, técnico, garantia, histórico, impressão, revisões e comissões ===================== */
+const qaOf=s=>[...document.querySelectorAll(s)];
+const COMB=['Reserva','1/4','1/2','3/4','Cheio'];
+const CHKV=['Estepe','Macaco e chave de roda','Triângulo','Documento do veículo','Rádio / som','Tapetes'],CHKA=['Carregador','Capa','Chip','Cartão de memória','Caixa'];
+const normPlaca=p=>String(p||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const ofi=()=>!vocOS().obra,eVeic=()=>modoOS()!=='aparelho';
+function histOS(o){const k=normPlaca(o.placa);if(!k)return [];return OS.lista.filter(x=>x.id!==o.id&&normPlaca(x.placa)===k).sort((a,b)=>(b.data||'').localeCompare(a.data||''))}
+function maoOS(o){return Math.round((totOS(o)-pecOS(o))*100)/100}
+function blocoOficina(o){const c=o.chk||{},V=vocOS(),fech=o.status==='entregue',H=histOS(o),lst=eVeic()?CHKV:CHKA;
+ const tecs=[...new Set(OS.lista.map(x=>x.mec).filter(Boolean))];
+ return `<details class="grp" id="ofdet" ${OS.sh.ofAberto?'open':''}><summary style="cursor:pointer;font-weight:600">Entrada, ${eVeic()?'mecânico':'técnico'} e garantia${o.mec?' · '+esc(o.mec):''}</summary>
+  <div class="stack" style="margin-top:10px">
+   <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:10px"><label>${eVeic()?'Mecânico':'Técnico'} responsável<input id="ofmec" list="ofmecs" value="${esc(o.mec||'')}" maxlength="40" ${fech?'disabled':''}></label><datalist id="ofmecs">${tecs.map(t=>`<option value="${esc(t)}">`).join('')}</datalist>
+    <label>Comissão (% da mão de obra)<input id="ofcom" inputmode="decimal" value="${esc(o.comPct==null?'':String(o.comPct).replace('.',','))}" placeholder="Ex.: 30" ${fech?'disabled':''}></label></div>
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label>Previsão de entrega<input id="ofprev" type="date" value="${esc(o.prev||'')}" ${fech?'disabled':''}></label><label>Garantia (dias)<input id="ofgar" inputmode="numeric" value="${esc(String(o.garantia==null?90:o.garantia))}" ${fech?'disabled':''}></label></div>
+   ${eVeic()?`<div><div class="mut" style="font-size:13px;margin-bottom:4px">Combustível na entrada</div><div class="chips">${COMB.map(x=>`<button class="chip ${c.comb===x?'on':''}" data-ofcomb="${x}" ${fech?'disabled':''}>${x}</button>`).join('')}</div></div>`:''}
+   <div><div class="mut" style="font-size:13px;margin-bottom:4px">${eVeic()?'Itens conferidos no veículo':'Acessórios deixados'}</div>${lst.map(x=>`<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="checkbox" data-ofitem="${esc(x)}" ${(c.itens||[]).includes(x)?'checked':''} ${fech?'disabled':''} style="width:20px;height:20px"> ${esc(x)}</label>`).join('')}</div>
+   <label>${eVeic()?'Avarias já existentes (riscos, amassados, vidros)':'Estado na entrada (tela, carcaça, marcas)'}<textarea id="ofavar" rows="2" maxlength="300" ${fech?'disabled':''}>${esc(c.avarias||'')}</textarea></label>
+   <label>Pertences e observações<textarea id="ofobs" rows="2" maxlength="300" ${fech?'disabled':''}>${esc(c.obs||'')}</textarea></label>
+   ${fech?'':'<button class="w" data-ofsalva="1">Salvar entrada e responsável</button>'}</div></details>
+ ${eVeic()&&fech?`<div class="grp"><div class="t">Próxima revisão</div>${o.rev&&o.rev.data?`<p style="margin:0 0 8px">Lembrar em <b>${dBR(o.rev.data)}</b>${o.rev.km?' ou aos <b>'+esc(String(o.rev.km))+' km</b>':''}${o.rev.desc?' · '+esc(o.rev.desc):''}${o.rev.avisadoEm?' · avisado em '+dBR(o.rev.avisadoEm):''}</p>`:''}
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label>Em quantos meses<select id="ofrevm">${[3,4,6,12].map(m=>`<option ${m===6?'selected':''}>${m}</option>`).join('')}</select></label><label>Ou km (opcional)<input id="ofrevkm" inputmode="numeric" value="${o.km&&/^\d+$/.test(soDig(o.km))?+soDig(o.km)+10000:''}"></label></div>
+  <input id="ofrevdesc" value="${esc((o.rev&&o.rev.desc)||'Troca de óleo e revisão')}" maxlength="60" style="margin-top:8px" aria-label="O que lembrar">
+  <button class="w" data-ofrev="1" style="margin-top:8px">${o.rev&&o.rev.data?'Atualizar lembrete':'Criar lembrete de revisão'}</button></div>`:''}
+ ${H.length?`<details class="grp"><summary style="cursor:pointer;font-weight:600">Histórico ${eVeic()?'deste veículo':'deste aparelho'} (${H.length})</summary>${H.slice(0,15).map(x=>`<div class="li" style="padding:8px 0"><div><b>${V.sig} #${x.num}</b> · ${dBR(x.data)}${x.km?' · '+esc(x.km)+' km':''}<div class="d">${esc((x.itens||[]).map(i=>i.desc).join(', ').slice(0,140)||x.problema||'')}</div></div><div class="v">${brl(totOS(x))}</div></div>`).join('')}</details>`:''}
+ <button class="w" data-ofprint="1">Imprimir / PDF da ${V.sig}</button>`}
+function htmlOSImp(o){const V=vocOS(),c=o.chk||{},e=S.emp,td='style="padding:5px 6px;border-bottom:1px solid #ccc"',tdr='style="padding:5px 6px;border-bottom:1px solid #ccc;text-align:right;white-space:nowrap"';
+ const lin=(a,b)=>b?`<tr><td ${td}><b>${a}</b></td><td ${td}>${b}</td></tr>`:'';
+ return `<div style="font-family:Arial,sans-serif;font-size:12px;color:#000">
+ <div style="display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:6px"><div><b style="font-size:16px">${esc(e.razao||e.nome)}</b><br>${e.cnpj?'CNPJ '+esc(fmtCNPJ(e.cnpj)):''}${e.fone?' · '+esc(fmtFone(e.fone)):''}</div><div style="text-align:right"><b style="font-size:16px">${V.sig==='OS'?'Ordem de serviço':'Orçamento'} nº ${o.num}</b><br>Entrada: ${dBR(o.data)}${o.prev?' · Previsão: '+dBR(o.prev):''}</div></div>
+ <table style="width:100%;border-collapse:collapse;margin-top:8px">${lin('Cliente',esc(o.cli))}${lin('WhatsApp',o.fone?esc(fmtFone(o.fone)):'')}${lin(V.obj,esc([o.veiculo,o.placa].filter(Boolean).join(' · ')))}${lin('Km',esc(o.km||''))}${lin(V.prob,esc(o.problema||''))}${lin(eVeic()?'Mecânico':'Técnico',esc(o.mec||''))}</table>
+ ${c.comb||(c.itens||[]).length||c.avarias||c.obs?`<h3 style="font-size:13px;margin:12px 0 4px">Entrada</h3><table style="width:100%;border-collapse:collapse">${lin('Combustível',esc(c.comb||''))}${lin(eVeic()?'Itens conferidos':'Acessórios',esc((c.itens||[]).join(', ')))}${lin('Avarias / estado',esc(c.avarias||''))}${lin('Observações',esc(c.obs||''))}</table>`:''}
+ <h3 style="font-size:13px;margin:12px 0 4px">Peças e serviços</h3><table style="width:100%;border-collapse:collapse"><tr><td ${td}><b>Tipo</b></td><td ${td}><b>Descrição</b></td><td ${tdr}><b>Valor</b></td></tr>
+ ${(o.itens||[]).map(i=>`<tr><td ${td}>${i.tipo==='peca'?V.peca:V.mao}</td><td ${td}>${esc(i.desc)}</td><td ${tdr}>${brl(i.valor)}</td></tr>`).join('')||`<tr><td ${td} colspan="3">Sem itens.</td></tr>`}
+ <tr><td ${td}></td><td ${td}><b>Total</b></td><td ${tdr}><b>${brl(totOS(o))}</b></td></tr>${o.sinal?`<tr><td ${td}></td><td ${td}>Sinal pago</td><td ${tdr}>${brl(o.sinal)}</td></tr><tr><td ${td}></td><td ${td}>Falta</td><td ${tdr}>${brl(faltaOS(o))}</td></tr>`:''}</table>
+ <p style="margin-top:10px">${o.garantia>0||o.garantia==null?`Garantia de <b>${o.garantia==null?90:o.garantia} dias</b> sobre os serviços executados, contados da entrega${o.status==='entregue'&&o.entregueEm?' ('+dBR(o.entregueEm)+')':''}, desde que não haja mau uso ou intervenção de terceiros.`:''} Autorizo a execução dos serviços e peças acima.</p>
+ <div style="display:flex;gap:40px;margin-top:40px"><div style="flex:1;border-top:1px solid #000;text-align:center;padding-top:4px">${esc(o.cli)}</div><div style="flex:1;border-top:1px solid #000;text-align:center;padding-top:4px">${esc(e.nome)}</div></div></div>`}
+function revisoes(){const lim=addDia(hoje(),15),porPlaca={};
+ for(const o of OS.lista){const k=normPlaca(o.placa)||o.id;if(!porPlaca[k]||(o.data||'')>(porPlaca[k].data||''))porPlaca[k]=o}
+ return Object.values(porPlaca).filter(o=>o.rev&&o.rev.data&&o.rev.data<=lim).sort((a,b)=>a.rev.data.localeCompare(b.rev.data))}
+function comissoes(mes){const R={};for(const o of OS.lista){if(o.status!=='entregue'||!(o.entregueEm||'').startsWith(mes)||!o.mec)continue;const r=R[o.mec]=R[o.mec]||{n:0,mao:0,com:0};r.n++;const m=maoOS(o);r.mao+=m;r.com+=m*(+o.comPct||0)/100}
+ return Object.entries(R).map(([k,v])=>[k,v.n,Math.round(v.mao*100)/100,Math.round(v.com*100)/100]).sort((a,b)=>b[3]-a[3])}
+function cardsOficina(){if(!ofi())return '';const V=vocOS(),Rv=eVeic()?revisoes():[],mes=hoje().slice(0,7),C=comissoes(mes);
+ return `${Rv.length?`<div class="card"><b>Revisões a lembrar (${Rv.length})</b>${Rv.slice(0,20).map(o=>`<div class="li" style="padding:8px 0"><div><b>${esc(o.cli)}</b> · ${esc([o.veiculo,o.placa].filter(Boolean).join(' '))}<div class="d">${esc(o.rev.desc||'Revisão')} · ${o.rev.data<hoje()?'venceu':'vence'} ${dBR(o.rev.data)}${o.rev.avisadoEm?' · avisado '+dBR(o.rev.avisadoEm):''}</div></div>${o.fone?`<button data-ofrevwa="${esc(o.id)}">${o.rev.avisadoEm?'Avisar de novo':'Lembrar no WhatsApp'}</button>`:''}</div>`).join('')}</div>`:''}
+ ${C.length?`<details class="card"><summary style="cursor:pointer;font-weight:600">Comissões de ${mes.slice(5)}/${mes.slice(0,4)}</summary><div class="rel"><table><tr class="h"><td>${eVeic()?'Mecânico':'Técnico'}</td><td>Qtd.</td><td>Mão de obra</td><td>Comissão</td></tr>${C.map(([k,n,m,c])=>`<tr><td>${esc(k)}</td><td>${n}</td><td>${brl(m)}</td><td>${brl(c)}</td></tr>`).join('')}</table></div><p class="mut" style="font-size:12px;margin:6px 0 0">Pelo que foi entregue no mês, sobre a mão de obra.</p></details>`:''}`}
+{const _r=renderOS;renderOS=function(){_r();if(!ofi())return;const o=OS.lista.find(x=>x.id===OS.sh.id),er=$('#oserr');if(!o||!er)return;
+  const d=document.createElement('div');d.innerHTML=blocoOficina(o);er.parentNode.insertBefore(d,er);const det=$('#ofdet');if(det)det.addEventListener('toggle',()=>{OS.sh.ofAberto=det.open})}}
+{const _v=vOS;vOS=function(){const h=_v();const k='<div class="yn" style="margin-top:14px">';return h.includes(k)?h.replace(k,cardsOficina()+k):h}}
+{const _m=msgOS;msgOS=function(o,tipo){let t=_m(o,tipo);if(!ofi())return t;const fim='\n'+S.emp.nome,ex=[];
+  if(tipo==='orc'&&o.prev)ex.push('Previsão de entrega: '+dBR(o.prev));
+  if(tipo==='pronto'&&(o.garantia==null||o.garantia>0))ex.push('Garantia do serviço: '+(o.garantia==null?90:o.garantia)+' dias.');
+  if(ex.length&&t.endsWith(fim))t=t.slice(0,-fim.length)+'\n'+ex.join('\n')+fim;return t}}
+function msgRev(o){const pn=String(o.cli).split(' ')[0],v=[o.veiculo,o.placa].filter(Boolean).join(' ');
+ return `Olá, ${pn}! Aqui é da ${S.emp.nome} 🚗\nEstá chegando a hora de ${String(o.rev.desc||'fazer a revisão').charAt(0).toLowerCase()+String(o.rev.desc||'fazer a revisão').slice(1)} do seu ${v||'veículo'}${o.rev.km?' (ou aos '+o.rev.km+' km)':''}.\nQuer agendar um horário?`}
+document.addEventListener('click',async ev=>{const b=ev.target.closest&&ev.target.closest('button');if(!b||!S.emp||S.isAdmin)return;const ds=b.dataset;
+ const O=()=>OS.lista.find(x=>x.id===OS.sh.id);
+ if(ds.ofcomb){const o=O();o.chk={...(o.chk||{}),comb:ds.ofcomb};qaOf('[data-ofcomb]').forEach(x=>x.classList.toggle('on',x===b));return}
+ if(ds.ofsalva){const o=O(),g=id=>($(id)||{}).value||'',pct=parseFloat(g('#ofcom').replace(',','.')),gar=parseInt(soDig(g('#ofgar')));
+  if(g('#ofcom')&&!(pct>=0&&pct<=100))return toast('Comissão entre 0 e 100%');
+  const up={mec:g('#ofmec').trim().slice(0,40),comPct:g('#ofcom')?Math.round(pct*100)/100:null,prev:g('#ofprev')||'',garantia:isNaN(gar)?90:Math.min(gar,3650),
+   chk:{comb:(o.chk||{}).comb||'',itens:qaOf('[data-ofitem]').filter(x=>x.checked).map(x=>x.dataset.ofitem),avarias:g('#ofavar').slice(0,300),obs:g('#ofobs').slice(0,300)}};
+  try{await API.updOS(S.user.uid,o.id,up);Object.assign(o,up);OS.sh.ofAberto=false;renderOS();toast('Entrada e responsável salvos')}catch(x){toast(errMsg(x))}return}
+ if(ds.ofrev){const o=O(),m=+($('#ofrevm')||{}).value||6,km=soDig(($('#ofrevkm')||{}).value||'');
+  const rev={data:addMes(o.entregueEm||hoje(),m),km:km?+km:null,desc:(($('#ofrevdesc')||{}).value||'Revisão').trim().slice(0,60),avisadoEm:''};
+  try{await API.updOS(S.user.uid,o.id,{rev});o.rev=rev;renderOS();toast('Lembrete para '+dBR(rev.data)+'. Ele aparece na tela de OS 15 dias antes.')}catch(x){toast(errMsg(x))}return}
+ if(ds.ofprint){imprimir(htmlOSImp(O()),'p-a4');return}
+ if(ds.ofrevwa){const o=OS.lista.find(x=>x.id===ds.ofrevwa);if(!o)return;window.open('https://wa.me/'+foneWa(o.fone)+'?text='+encodeURIComponent(msgRev(o)),'_blank','noopener');
+  const rev={...o.rev,avisadoEm:hoje()};try{await API.updOS(S.user.uid,o.id,{rev});o.rev=rev;render()}catch(x){}return}});
 /* barra de cima, menu lateral e ações rápidas */
 function topoLoja(){const e=S.emp;return `<header class="lt"><div class="lt-in">
  <button class="lt-b" id="pnmenu" aria-label="Abrir menu" aria-expanded="${PN.menu}">${IC.menu}</button>
