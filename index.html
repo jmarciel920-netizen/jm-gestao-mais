@@ -466,7 +466,7 @@ function dica(k){
  return `<div class="tip"><p>${DICAS[k]}</p><button data-dica="${k}">Entendi</button></div>`}
 
 /* ===================== TELAS: ACESSO ===================== */
-function telaLogin(modo='entrar',msg=''){
+function telaLogin(modo=/[?&]primeiro/.test(location.search)?'criar':'entrar',msg=''){
  const t={entrar:['Entrar','Entrar'],criar:['Criar meu acesso','Criar acesso'],esqueci:['Recuperar senha','Enviar link']}[modo];
  $('#app').innerHTML=`<div class="center"><div class="auth">
   <div class="logo">JM Gestão<b>+</b></div><div class="slogan">Seu negócio em dia, conectado ao seu contador</div>
@@ -490,7 +490,7 @@ function telaLogin(modo='entrar',msg=''){
    if(modo==='esqueci'){await API.reset(email);telaLogin('entrar','<div class="ok">Enviamos um link para o seu e-mail. Abra e crie uma senha nova.</div>');return}
    S.busy=true;
    const u=modo==='criar'?await API.signup(email,f.get('senha')):await API.login(email,f.get('senha'));
-   S.busy=false;iniciar(u);
+   S.busy=false;if(/[?&]primeiro/.test(location.search))history.replaceState(null,'',location.pathname+location.hash);iniciar(u);
   }catch(err){S.busy=false;b.disabled=false;telaLogin(modo,`<div class="err">${esc(errMsg(err))}</div>`)}};
 }
 
@@ -744,8 +744,8 @@ async function carregarAdmin(){
   e._ult=L.reduce((m,l)=>l.data>m?l.data:m,'');e._lim=limiteAno(e,ano).valor;e._pc=e._fat/e._lim*100;e._das=dasInfo(L).st}
  const eu=(S.realUser||S.user||{});S.admin.emps=emps.filter(e=>e.uid!==eu.uid);S.admin.conv=conv.filter(c=>c.email!==(eu.email||'').toLowerCase())}
 function msgConvite(c){
- const url=location.href.split('#')[0];
- return `Olá, ${c.nome||''}! Liberamos seu acesso ao *JM Gestão+*, o app da JM Gestão Contábil para organizar o financeiro do seu negócio.\n\n1. Abra: ${url}\n2. Toque em *Primeiro acesso*\n3. Use este e-mail: ${c.email}\n4. Crie uma senha\n\nSão 4 perguntas rápidas e pronto. Qualquer dúvida, é só chamar aqui.`}
+ const url=DEMO?location.href.split('#')[0]:location.origin+'/?primeiro';
+ return `Olá, ${c.nome||''}! Liberamos seu acesso ao *JM Gestão+*, o app da JM Gestão Contábil para organizar o financeiro do seu negócio.\n\n1. Abra: ${url}\n2. Na tela *Criar meu acesso*, use este e-mail: ${c.email}\n3. Crie uma senha com pelo menos 10 caracteres\n4. Responda as 4 perguntas rápidas e pronto\n\nSe abrir a tela *Entrar*, toque em *Primeiro acesso*, lá embaixo. Qualquer dúvida, é só chamar aqui.`}
 
 /* ===================== NAVEGAÇÃO ===================== */
 /* ===================== AGENDA (prestador de serviço) ===================== */
