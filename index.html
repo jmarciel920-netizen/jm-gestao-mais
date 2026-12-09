@@ -2694,7 +2694,6 @@ async function enviarOrcPDF(o){const txt=msgOS(o,'orc'),podeArq=ehCelular()&&!!(
   const u='https://wa.me/'+foneWa(o.fone)+'?text='+encodeURIComponent(txt);if(w)w.location.href=u;else window.open(u,'_blank','noopener');
   toast('O PDF '+f.name+' foi salvo na pasta Downloads. Na conversa do WhatsApp, clique no clipe (+) e anexe esse arquivo.',9000)}catch(err){if(w)w.close();toast(errMsg(err))}}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
- if(t.dataset.oswa==='orc'){e.stopImmediatePropagation();const o=OS.lista.find(x=>x.id===OS.sh?.id);if(o)enviarOrcPDF(o);return}
  if(t.dataset.ospdf){e.stopImmediatePropagation();const o=OS.lista.find(x=>x.id===OS.sh?.id);if(!o)return;gerarPdfOS(o).then(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nomePdfOS(o);document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}).catch(err=>toast(errMsg(err)))}},true);
 {const _r=renderOS;renderOS=function(){_r();const b=document.querySelector('[data-oswa="orc"]');if(b&&!document.querySelector('[data-ospdf]')){b.textContent='Mandar orçamento em PDF no WhatsApp';b.insertAdjacentHTML('afterend','<button class="w" data-ospdf="1">Baixar PDF do orçamento</button>')}}}
 
@@ -2745,6 +2744,66 @@ const modoPecas=()=>usaEst()&&!usaLoja();
  const pr=$('#prpreco');if(pr)pr.closest('label').firstChild.textContent='Preço de venda (R$ por unidade)'}}
 {const _g=guardaProduto;guardaProduto=function(){_g();const ed=LJ.ed,p=ed&&ed.p;if(!p||!$('#prpecas'))return;ed.tams=['Único'];ed.cores=['Único'];
  p.un=$('#prun').value;if(!p.vars.length)syncVars();const q=parseValor($('#prestq').value||'0');p.vars[0].est=q>0?Math.round(q*1000)/1000:0;p.vars[0].ean=soDig($('#preanq').value).slice(0,14)}}
+
+/* ===================== ORÇAMENTO COMO IMAGEM (WhatsApp) ===================== */
+/* Imagem PNG desenhada no próprio navegador (canvas), com logo, itens e total. No celular: compartilhar; no computador: copia a imagem e abre o WhatsApp (Ctrl+V). */
+async function gerarImgOS(o){const V=vocOS(),e=S.emp,W=1080,P=56,AZ='#13203f',OU='#b8962e',CI='#5b6478',LI='#e4e8f0',FT='"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif';
+ let logo=null;if(logoOk(e.logo))logo=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=e.logo});
+ const qtxt=i=>{if(i.tipo!=='peca')return'';const q=+i.qtd>0?+i.qtd:1;return String(q).replace('.',',')+(i.un&&!['UN','PC'].includes(i.un)?' '+i.un.toLowerCase():'×')};
+ const its=o.itens||[],pec=its.filter(i=>i.tipo==='peca'),mao=its.filter(i=>i.tipo!=='peca');
+ const desenha=(c,real)=>{const f=(t,px,w='400')=>{c.font=`${w} ${px}px ${FT}`};
+  const linhas=(t,px,w,max)=>{f(t,px,w);const out=[];let l='';for(const p of String(t||'').split(/\s+/)){const x=l?l+' '+p:p;if(c.measureText(x).width<=max)l=x;else{if(l)out.push(l);l=p}}if(l)out.push(l);return out.length?out:['']};
+  const T=(t,x,y,px,cor,w='400',al='left')=>{if(!real)return;f(t,px,w);c.fillStyle=cor;c.textAlign=al;c.fillText(t,x,y)};
+  const RR=(x,y,w,h,r,cor)=>{if(!real)return;c.fillStyle=cor;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()};
+  let y=0;
+  // faixa de cima
+  const hTop=logo?250:210;RR(0,0,W,hTop,0,AZ);if(real){c.fillStyle=OU;c.fillRect(0,hTop-8,W,8)}
+  let xt=P;if(logo){const k=Math.min(230/logo.naturalWidth,130/logo.naturalHeight),lw=logo.naturalWidth*k,lh=logo.naturalHeight*k;RR(P,(hTop-lh)/2-14,lw+28,lh+28,20,'#fff');if(real)c.drawImage(logo,P+14,(hTop-lh)/2,lw,lh);xt=P+lw+60}
+  const nome=e.nome||e.razao||'';const ln=linhas(nome,44,'700',W-xt-P);ln.slice(0,2).forEach((l,k)=>T(l,xt,(hTop/2)-14+k*50-(ln.length>1?25:0),44,'#fff','700'));
+  T([e.fone?fmtFone(e.fone):'',[e.cidade,e.uf].filter(Boolean).join('/')].filter(Boolean).join('  ·  '),xt,hTop/2+44,26,'#c9d2e6');
+  y=hTop+60;
+  T(V.obra?'Orçamento':'Orçamento',P,y,52,AZ,'800');T((V.obra?'Nº ':'OS nº ')+o.num+'  ·  '+hoje().split('-').reverse().join('/'),W-P,y-4,28,CI,'600','right');y+=40;
+  // dados
+  const dados=[['Cliente',o.cli],V.obra?['Local',o.veiculo]:[V.obj,[o.veiculo,o.placa].filter(Boolean).join(' · ')+(o.km?' · '+o.km+' km':'')],[V.prob,o.problema]].filter(d=>d[1]);
+  const hD=dados.reduce((s,d)=>s+linhas(d[1],30,'600',W-2*P-60).length*40+44,20);RR(P,y,W-2*P,hD,24,'#f4f6fa');let yy=y+50;
+  for(const [r,v] of dados){T(r.toUpperCase?r:r,P+30,yy-8,22,CI,'600');yy+=30;for(const l of linhas(v,30,'600',W-2*P-60)){T(l,P+30,yy,30,AZ,'600');yy+=40}yy+=14}
+  y+=hD+50;
+  // itens
+  const bloco=(tit,L)=>{if(!L.length)return;T(tit,P,y,30,OU,'700');y+=26;
+   for(const i of L){const q=qtxt(i),xD=q?P+130:P,ls=linhas(i.desc,32,'600',W-P-260-xD);const h=Math.max(ls.length*42,42)+(i.tipo==='peca'&&+i.qtd>1&&i.pu?40:8)+30;
+    if(real){c.strokeStyle=LI;c.lineWidth=2;c.beginPath();c.moveTo(P,y+h+4);c.lineTo(W-P,y+h+4);c.stroke()}
+    if(q){RR(P,y+18,108,52,26,'#eef1f7');T(q,P+54,y+54,26,AZ,'700','center')}
+    ls.forEach((l,k)=>T(l,xD,y+56+k*42,32,AZ,'600'));if(i.tipo==='peca'&&+i.qtd>1&&i.pu)T(brl(i.pu)+' cada',xD,y+56+ls.length*42,24,CI);
+    T(o.matCli&&i.tipo==='peca'?'cliente':brl(i.valor),W-P,y+56,32,AZ,'700','right');y+=h+10}y+=24};
+  bloco(V.obra?'Serviços':V.mao,mao);bloco(V.obra?'Material':'Peças',pec);
+  if(!its.length){T('Sem itens.',P,y+30,30,CI);y+=70}
+  // totais
+  const pe=pecOS(o),mo=totOS(o)-pe;T((V.obra?'Material':'Peças'),W-P-280,y,28,CI,'400','right');T(o.matCli?'por conta do cliente':brl(pe),W-P,y,28,AZ,'600','right');y+=42;
+  T(V.obra?'Serviços':V.mao,W-P-280,y,28,CI,'400','right');T(brl(mo),W-P,y,28,AZ,'600','right');y+=34;
+  RR(P,y,W-2*P,120,28,AZ);T('Total',P+40,y+76,36,'#c9d2e6','600');T(brl(totOS(o)),W-P-40,y+80,58,'#fff','800','right');y+=120;
+  if(o.sinal){y+=46;T('Sinal pago '+brl(o.sinal)+'  ·  Falta '+brl(faltaOS(o)),W-P,y,28,AZ,'600','right')}
+  y+=70;
+  const obs=[V.obra?`Orçamento válido por ${o.validade||15} dias.`:'Orçamento sujeito à aprovação.',o.prazo?`Prazo: ${o.prazo} dia(s) de serviço.`:'',!V.obra&&(o.garantia==null||o.garantia>0)?`Garantia de ${o.garantia==null?90:o.garantia} dias sobre os serviços.`:''].filter(Boolean);
+  for(const s of obs){for(const l of linhas(s,26,'400',W-2*P)){T(l,P,y,26,CI);y+=36}}
+  y+=24;T('Para aprovar, é só responder esta mensagem. 👍',P,y,28,AZ,'700');y+=60;
+  RR(0,y,W,70,0,'#f4f6fa');T('Feito com JM Gestão+',W/2,y+44,22,CI,'400','center');y+=70;return y};
+ const tmp=document.createElement('canvas').getContext('2d');const H=Math.ceil(desenha(tmp,false));
+ const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,W,H);desenha(c,true);
+ return await new Promise((ok,er)=>cv.toBlob(b=>b?ok(b):er(new Error('Não consegui gerar a imagem.')),'image/png'))}
+const nomeImgOS=o=>nomePdfOS(o).replace(/\.pdf$/,'.png');
+async function enviarOrcImg(o){const txt=msgOS(o,'orc'),cel=ehCelular(),podeArq=cel&&!!(navigator.canShare&&navigator.canShare({files:[new File(['x'],'t.png',{type:'image/png'})]}));
+ const blobP=gerarImgOS(o);let copiou=false;
+ if(!cel&&navigator.clipboard&&window.ClipboardItem){try{await navigator.clipboard.write([new ClipboardItem({'image/png':blobP})]);copiou=true}catch(_){}}
+ const w=podeArq?null:window.open('','_blank');if(w)try{w.opener=null}catch(_){}
+ try{const b=await blobP,f=new File([b],nomeImgOS(o),{type:'image/png'});
+  if(podeArq){try{await navigator.share({files:[f],text:txt});return}catch(err){if(err&&err.name==='AbortError')return}}
+  if(!copiou){const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
+  const u='https://wa.me/'+foneWa(o.fone)+'?text='+encodeURIComponent(txt);if(w)w.location.href=u;else window.open(u,'_blank','noopener');
+  toast(copiou?'Imagem do orçamento copiada. Na conversa do WhatsApp, aperte Ctrl+V e envie.':'A imagem '+f.name+' foi salva em Downloads. Na conversa, clique no clipe (+) e anexe.',9000)}catch(err){if(w)w.close();toast(errMsg(err))}}
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const o=OS.lista&&OS.lista.find(x=>x.id===OS.sh?.id);
+ if(t.dataset.oswa==='orc'){e.stopImmediatePropagation();if(o)enviarOrcImg(o);return}
+ if(t.dataset.osimg){e.stopImmediatePropagation();if(!o)return;gerarImgOS(o).then(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nomeImgOS(o);document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}).catch(err=>toast(errMsg(err)))}},true);
+{const _r=renderOS;renderOS=function(){_r();const b=document.querySelector('[data-oswa="orc"]');if(b){b.textContent='Mandar orçamento no WhatsApp (imagem)';const pd=document.querySelector('[data-ospdf]');if(pd&&!document.querySelector('[data-osimg]')){pd.textContent='Baixar PDF';pd.insertAdjacentHTML('beforebegin','<button class="w" data-osimg="1">Baixar imagem do orçamento</button>')}}}}
 
 /* logo da empresa também na barra de cima do sistema */
 {const _t=topoLoja;topoLoja=function(){const h=_t();if(!S.emp||!logoOk(S.emp.logo))return h;
