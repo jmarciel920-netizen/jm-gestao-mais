@@ -704,7 +704,7 @@ function vAjuda(){ setTimeout(()=>{const m=$('main');if(m&&!$('#mudaramo')){m.in
  ${WHATSAPP?`<a class="card" style="display:block;text-decoration:none;color:inherit" href="https://wa.me/55${esc(WHATSAPP)}"><h3>Falar com o escritório no WhatsApp</h3><p class="mut" style="margin:4px 0 0">(${esc(WHATSAPP.slice(0,2))}) ${esc(WHATSAPP.slice(2))}</p></a>`:''}
  <div class="card"><h3>Meus dados</h3><p class="mut" style="margin:6px 0 0">${S.emp.cnpj?'CNPJ '+esc(fmtCNPJ(S.emp.cnpj))+(S.emp.razao?' · '+esc(S.emp.razao):'')+'<br>':'<b style="color:var(--out)">CNPJ não informado</b><br>'}${esc(S.emp.nome)} · ${({servico:'Presta serviço',comercio:'Vende produtos',ambos:'Vende e presta serviço'})[S.emp.tipo]} · ${S.emp.mei===false?'Simples Nacional':'MEI desde '+esc((S.emp.abertura||'').split('-').reverse().join('/'))}</p>
   <label style="margin-top:12px;flex-direction:row;display:flex;align-items:center;gap:10px;color:var(--ink)"><input type="checkbox" id="daschk" style="width:24px;min-height:24px" ${S.emp.dasLembrete?'checked':''}> Mostrar lembrete do DAS</label>
-  <button id="abredados" style="margin-top:10px">${S.emp.cnpj?'Editar dados da empresa':'Informar CNPJ'}</button><br><button class="lnk" id="lojaon" style="margin-top:6px">${S.emp.lojaPDV?'Desligar a Loja completa: falar com o escritório':'Quero a Loja completa (caixa, produtos e estoque): falar com o escritório'}</button><br><button class="lnk" data-priv="1" style="margin-top:6px">Aviso de privacidade</button><br><button class="lnk" id="revdicas" style="margin-top:6px">Mostrar as dicas de novo</button>${S.isAdmin||S.modo?'':'<br><button class="lnk" id="zerarteste" style="margin-top:6px;color:var(--out)">Apagar os dados de teste e começar a valer</button>'}</div>
+  <button id="abredados" style="margin-top:10px">${S.emp.cnpj?'Editar dados e logo da empresa':'Informar CNPJ'}</button><br><button class="lnk" id="lojaon" style="margin-top:6px">${S.emp.lojaPDV?'Desligar a Loja completa: falar com o escritório':'Quero a Loja completa (caixa, produtos e estoque): falar com o escritório'}</button><br><button class="lnk" data-priv="1" style="margin-top:6px">Aviso de privacidade</button><br><button class="lnk" id="revdicas" style="margin-top:6px">Mostrar as dicas de novo</button>${S.isAdmin||S.modo?'':'<br><button class="lnk" id="zerarteste" style="margin-top:6px;color:var(--out)">Apagar os dados de teste e começar a valer</button>'}</div>
  <p class="mut" style="text-align:center">JM Gestão+ · versão piloto · JM Gestão Contábil e Perícias</p>`)}
 
 /* ===================== LANÇAMENTO ===================== */
@@ -2745,6 +2745,10 @@ const modoPecas=()=>usaEst()&&!usaLoja();
  const pr=$('#prpreco');if(pr)pr.closest('label').firstChild.textContent='Preço de venda (R$ por unidade)'}}
 {const _g=guardaProduto;guardaProduto=function(){_g();const ed=LJ.ed,p=ed&&ed.p;if(!p||!$('#prpecas'))return;ed.tams=['Único'];ed.cores=['Único'];
  p.un=$('#prun').value;if(!p.vars.length)syncVars();const q=parseValor($('#prestq').value||'0');p.vars[0].est=q>0?Math.round(q*1000)/1000:0;p.vars[0].ean=soDig($('#preanq').value).slice(0,14)}}
+
+/* logo da empresa também na barra de cima do sistema */
+{const _t=topoLoja;topoLoja=function(){const h=_t();if(!S.emp||!logoOk(S.emp.logo))return h;
+ return h.replace('<a href="#inicio" class="lt-brand"><span>',`<a href="#inicio" class="lt-brand" style="display:flex;flex-direction:row;align-items:center;gap:10px"><img src="${S.emp.logo}" alt="" style="height:38px;max-width:96px;object-fit:contain;background:#fff;border-radius:8px;padding:3px"><span style="display:flex;flex-direction:column;min-width:0"><span>`).replace('</small></a>','</small></span></a>')}}
 
 /* ===================== BOTÕES DE ARQUIVO EM PORTUGUÊS ===================== */
 /* O botão nativo do navegador ("Choose File / No file chosen") segue o idioma do Windows/Chrome. Trocamos por um botão nosso. */
