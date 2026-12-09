@@ -1028,7 +1028,7 @@ async function escolherRamo(k){const R=RAMOS[k],up={ramo:k};
 /* ===================== ORDENS DE SERVIÇO (oficina) ===================== */
 const OS={lista:[],ok:false,sh:null,filtro:'abertas'};
 const OS_ST={orcamento:['Orçamento','p-g'],aprovado:['Aprovado','p-w'],aguardando:['Aguardando peça','p-out'],pronto:['Pronto','p-in'],entregue:['Entregue','p-in']};
-const qtdOS=i=>i.tipo==='peca'&&+i.qtd>0?(String(i.qtd).replace('.',',')+'× '):'';
+const qtdOS=i=>i.tipo==='peca'&&+i.qtd>0?(String(i.qtd).replace('.',',')+(i.un&&!['UN','PC'].includes(i.un)?' '+i.un.toLowerCase()+' ':'× ')):'';
 const prodsOS=()=>usaEst()&&LJ.ok?LJ.prods:[];
 const totOS=o=>(o.itens||[]).reduce((s,i)=>s+(o.matCli&&i.tipo==='peca'?0:(+i.valor||0)),0);
 const pecOS=o=>o.matCli?0:(o.itens||[]).filter(i=>i.tipo==='peca').reduce((s,i)=>s+(+i.valor||0),0);
@@ -1157,7 +1157,7 @@ document.addEventListener('click',async e=>{
   let item;if($('#osiqtd')){const q=parseValor(it.qtd||''),pu=parseValor(it.pu||'');if(!(q>0))return er('Digite a quantidade.');if(!(pu>0))return er('Digite o preço por '+UNT[it.un]+'.');
    item={tipo:'mao',desc:(d+' — '+String(q).replace('.',',')+' '+UNT[it.un]+' × '+brl(pu)).slice(0,100),valor:Math.round(q*pu*100)/100,qtd:q,un:it.un,pu}}
   else if(it.tipo==='peca'&&$('#osipq')){const q=parseValor(it.pq||'1'),pu=parseValor(it.valor||'0'),livre=o.matCli;if(!(q>0))return er('Digite a quantidade.');if(!(pu>0)&&!(livre&&!(pu<0)))return er('Digite o valor de cada.');
-   item={tipo:'peca',desc:d.slice(0,100),qtd:q,pu:pu>0?pu:0,valor:Math.round(q*(pu>0?pu:0)*100)/100};const m=it.pid&&achaProdOS(d);if(m){item.pid=m.p.id;item.vid=m.v.id;if((+m.v.est||0)-q<0)toast('Atenção: '+d+' tem só '+(+m.v.est||0)+' no estoque')}}
+   item={tipo:'peca',desc:d.slice(0,100),qtd:q,pu:pu>0?pu:0,valor:Math.round(q*(pu>0?pu:0)*100)/100};const m=it.pid&&achaProdOS(d);if(m){item.pid=m.p.id;item.vid=m.v.id;if(m.p.un&&m.p.un!=='UN')item.un=m.p.un;if((+m.v.est||0)-q<0)toast('Atenção: '+d+' tem só '+(+m.v.est||0)+' no estoque')}}
   else{const v=parseValor(it.valor||'0'),livre=o.matCli&&it.tipo==='peca';if(!(v>0)&&!(livre&&!(v<0)))return er('Digite o valor.');item={tipo:it.tipo,desc:d.slice(0,100),valor:v>0?v:0}}
   o.itens=[...(o.itens||[]),item];try{await salvarItensOS(o);OS.sh.item={tipo:it.tipo,un:it.un,desc:'',valor:'',qtd:'',pu:'',pq:'1',pid:null,vid:null};render();renderOS()}catch(err){toast(errMsg(err))}return}
  if(ds.osidel){const o=O();o.itens=o.itens.filter((_,i)=>i!==+ds.osidel);try{await salvarItensOS(o);render();renderOS()}catch(err){toast(errMsg(err))}return}
@@ -1454,7 +1454,7 @@ function vProdutos(){const k=chaveNome(LJ.pq),A=LJ.prods.filter(p=>!k||chaveNome
  ${semNcm?`<div class="tip"><p><b>${semNcm} produto(s) sem NCM.</b> Sem NCM a nota fiscal é recusada. O escritório confere o cadastro fiscal.</p></div>`:''}
  <div class="card">${A.length?A.map(p=>{const t=estTot(p);return `<button class="li" data-pver="${esc(p.id)}" style="width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:12px 0;min-height:0;font-weight:400">
   <div><b>${esc(p.nome)}</b>${p.ativo===false?' <span class="pill p-g">inativo</span>':''}<div class="d">${esc([p.ref,p.cat,(p.vars||[]).length>1?p.vars.length+' variações':'',soDig(p.ncm).length===8?'':'sem NCM'].filter(Boolean).join(' · '))}</div></div>
-  <div style="text-align:right"><div class="v">${brl(p.preco)}</div><span class="pill ${t<=0?'p-out':t<=3?'p-w':'p-in'}">${t} un.</span></div></button>`}).join('')
+  <div style="text-align:right"><div class="v">${brl(p.preco)}</div><span class="pill ${t<=0?'p-out':t<=3?'p-w':'p-in'}">${String(Math.round(t*1000)/1000).replace('.',',')} ${p.un&&p.un!=='UN'?esc(p.un.toLowerCase()):'un.'}</span></div></button>`}).join('')
   :`<p class="mut" style="margin:0">${k?'Nenhum produto encontrado.':'Nenhum produto ainda. Toque em "+ Produto" para cadastrar o primeiro, com tamanhos e cores.'}</p>`}</div>`)}
 function abrirProduto(id){const p=id?JSON.parse(JSON.stringify(LJ.prods.find(x=>x.id===id))):{nome:'',ref:'',cat:'',preco:'',custo:'',ncm:'',cfop:'5102',csosn:'102',orig:'0',un:'UN',vars:[],ativo:true};
  const tams=[...new Set(p.vars.map(v=>v.tam))],cores=[...new Set(p.vars.map(v=>v.cor))];
@@ -1490,7 +1490,7 @@ async function salvarProduto(){guardaProduto();syncVars();const ed=LJ.ed,p=ed.p,
  const eans=p.vars.map(v=>v.ean).filter(Boolean);if(new Set(eans).size!==eans.length)return e('Há código de barras repetido entre as variações.');
  const outro=LJ.prods.find(x=>x.id!==p.id&&(x.vars||[]).some(v=>eans.includes(v.ean)));if(outro)return e('Um código de barras já está no produto "'+esc(outro.nome)+'".');
  if(p.ncm&&soDig(p.ncm).length!==8)return e('O NCM tem 8 números. Ex.: 6109.10.00');
- const dados={nome:p.nome.trim().slice(0,60),ref:p.ref.slice(0,20),cat:p.cat.slice(0,30),preco,custo:custo>0?custo:0,ncm:soDig(p.ncm).slice(0,8),cfop:p.cfop||'5102',csosn:p.csosn||'102',orig:p.orig||'0',un:'UN',ativo:p.ativo!==false,vars:p.vars.map(v=>({id:v.id,tam:v.tam,cor:v.cor,est:+v.est||0,ean:v.ean||''}))};
+ const dados={nome:p.nome.trim().slice(0,60),ref:p.ref.slice(0,20),cat:p.cat.slice(0,30),preco,custo:custo>0?custo:0,ncm:soDig(p.ncm).slice(0,8),cfop:p.cfop||'5102',csosn:p.csosn||'102',orig:p.orig||'0',un:(p.un||'UN').slice(0,6),ativo:p.ativo!==false,vars:p.vars.map(v=>({id:v.id,tam:v.tam,cor:v.cor,est:+v.est||0,ean:v.ean||''}))};
  try{const r=await API.saveProd(S.user.uid,p.id?{...dados,id:p.id}:dados);if(p.id)LJ.prods=LJ.prods.map(x=>x.id===p.id?r:x);else LJ.prods.push(r);fecharSheet();LJ.ed=null;render();toast(p.id?'Produto atualizado':'Produto cadastrado')}catch(err){e(esc(errMsg(err)))}}
 function etiquetas(lista){if(!lista.length){toast('Nada para imprimir');return}
  imprimir(`<div class="etqs">${lista.map(({p,v})=>`<div class="etq"><div class="en">${esc(p.nome)}</div><div class="ev">${esc(descVar(v))}</div><div class="eb">${eanSVG(v.ean)}</div><div class="ep">${brl(precoVar(p,v))}</div></div>`).join('')}</div>`,'p-etq')}
@@ -2727,6 +2727,23 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  if(t.id==='osedalterar'){t.disabled=true;OS.sh.id=OS.sh.voltar;await reabrirOS();renderOS();return}});
 {const _r=renderOS;renderOS=function(){_r();const o=OS.lista.find(x=>x.id===OS.sh.id);if(!o)return;const del=document.querySelector('[data-osdel]');if(!del||document.querySelector('[data-osedit]'))return;
  del.insertAdjacentHTML('beforebegin',`${o.status==='entregue'?`<button class="w" data-osaltera="1">Alterar peças e valores</button>`:''}<button class="w" data-osedit="1">Editar dados (cliente, ${vocOS().obra?'local':'veículo'}, problema)</button>`)}}
+
+/* ===================== PRODUTOS EM MODO PEÇAS (oficina e prestadores com estoque) ===================== */
+/* Sem tamanho/cor: unidade (UN, PC, L, KG, M, KIT, JG, PAR, CX), estoque com casas decimais (litros) e um código de barras. */
+const UNIDADES=[['UN','Unidade'],['PC','Peça'],['L','Litro'],['ML','Mililitro'],['KG','Quilo'],['M','Metro'],['KIT','Kit'],['JG','Jogo'],['PAR','Par'],['CX','Caixa'],['GL','Galão']];
+const modoPecas=()=>usaEst()&&!usaLoja();
+{const _r=renderProduto;renderProduto=function(){_r();const ed=LJ.ed,p=ed&&ed.p;if(!p||!modoPecas()||(p.vars||[]).length>1)return;
+ const v=p.vars[0]||{est:0,ean:''};const grp=$('#prtams')&&$('#prtams').closest('.grp'),cor=$('#prcores')&&$('#prcores').closest('label'),tab=document.querySelector('[data-vest]')&&document.querySelector('[data-vest]').closest('.grp');
+ [grp,cor,tab].forEach(x=>x&&(x.style.display='none'));if(tab)tab.querySelectorAll('input').forEach(i=>i.removeAttribute('data-vest')||i.removeAttribute('data-vean'));
+ const n=$('#prnome');if(n)n.placeholder='Ex.: Filtro de óleo Tecfil PSL55';const r=$('#prref');if(r){r.placeholder='Código do fabricante';r.closest('label').firstChild.textContent='Código / referência'}const c=$('#prcat');if(c)c.placeholder='Ex.: Filtros, Óleos, Freios';
+ const ref=$('#prpreco').closest('div');ref.insertAdjacentHTML('afterend',`<div class="grp" style="margin:0" id="prpecas"><div class="t">Estoque</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+  <label>Unidade<select id="prun">${UNIDADES.map(([k,t])=>`<option value="${k}" ${(p.un||'UN')===k?'selected':''}>${k} · ${t}</option>`).join('')}</select></label>
+  <label>Quantidade em estoque<input id="prestq" inputmode="decimal" value="${esc(String(+v.est||0).replace('.',','))}" placeholder="0"></label></div>
+  <label style="margin-top:8px">Código de barras (opcional)<input id="preanq" inputmode="numeric" value="${esc(v.ean||'')}" style="font-family:monospace"></label>
+  <p class="mut" style="margin:6px 0 0;font-size:13px">Óleo e fluidos: use <b>L</b> e pode usar vírgula (ex.: 3,5). Na OS, a quantidade sai em litros.</p></div>`);
+ const pr=$('#prpreco');if(pr)pr.closest('label').firstChild.textContent='Preço de venda (R$ por unidade)'}}
+{const _g=guardaProduto;guardaProduto=function(){_g();const ed=LJ.ed,p=ed&&ed.p;if(!p||!$('#prpecas'))return;ed.tams=['Único'];ed.cores=['Único'];
+ p.un=$('#prun').value;if(!p.vars.length)syncVars();const q=parseValor($('#prestq').value||'0');p.vars[0].est=q>0?Math.round(q*1000)/1000:0;p.vars[0].ean=soDig($('#preanq').value).slice(0,14)}}
 
 /* barra de cima, menu lateral e ações rápidas */
 function topoLoja(){const e=S.emp;return `<header class="lt"><div class="lt-in">
