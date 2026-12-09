@@ -432,7 +432,7 @@ const API={
 /* ===================== ESTADO ===================== */
 const S={user:null,emp:null,lanc:[],ano:new Date().getFullYear(),mes:new Date().getMonth()+1,tab:'inicio',ob:{step:1},sh:null,admin:{emps:[],conv:[],sel:null,lanc:[]}};
 
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2800)}
+function toast(m,ms){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),ms||2800)}
 function errMsg(e){const c=e&&e.code||'';return ({
  'auth/invalid-email':'E-mail inválido.','auth/user-not-found':'E-mail ou senha incorretos.','auth/wrong-password':'E-mail ou senha incorretos.','auth/invalid-credential':'E-mail ou senha incorretos.',
  'auth/email-already-in-use':'Este e-mail já tem acesso. Use "Entrar".','auth/weak-password':'A senha precisa ter pelo menos 6 caracteres.','auth/too-many-requests':'Muitas tentativas. Espere alguns minutos.',
@@ -2685,13 +2685,14 @@ async function gerarPdfOS(o){const V=vocOS(),e=S.emp,pags=[];let ops=[],y=800;co
  const xs=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+xref.map(p=>String(p).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length+1} /Root ${idCat} 0 R >>\nstartxref\n${pos}\n%%EOF`;out.push(enc(xs));
  return new Blob(out,{type:'application/pdf'})}
 const nomePdfOS=o=>((vocOS().obra?'Orcamento-':'Orcamento-OS-')+o.num+'-'+String(o.cli||'').normalize('NFD').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,30)+'.pdf');
-async function enviarOrcPDF(o){const txt=msgOS(o,'orc'),podeArq=!!(navigator.canShare&&navigator.canShare({files:[new File(['x'],'t.pdf',{type:'application/pdf'})]}));
+const ehCelular=()=>!!((navigator.userAgentData&&navigator.userAgentData.mobile)||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+async function enviarOrcPDF(o){const txt=msgOS(o,'orc'),podeArq=ehCelular()&&!!(navigator.canShare&&navigator.canShare({files:[new File(['x'],'t.pdf',{type:'application/pdf'})]}));
  const w=podeArq?null:window.open('','_blank');if(w)try{w.opener=null}catch(_){}
  try{const b=await gerarPdfOS(o),f=new File([b],nomePdfOS(o),{type:'application/pdf'});
   if(podeArq){try{await navigator.share({files:[f],text:txt});return}catch(err){if(err&&err.name==='AbortError')return}}
   const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
   const u='https://wa.me/'+foneWa(o.fone)+'?text='+encodeURIComponent(txt);if(w)w.location.href=u;else window.open(u,'_blank','noopener');
-  toast('PDF baixado. No WhatsApp, toque no clipe e anexe o arquivo '+f.name)}catch(err){if(w)w.close();toast(errMsg(err))}}
+  toast('O PDF '+f.name+' foi salvo na pasta Downloads. Na conversa do WhatsApp, clique no clipe (+) e anexe esse arquivo.',9000)}catch(err){if(w)w.close();toast(errMsg(err))}}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
  if(t.dataset.oswa==='orc'){e.stopImmediatePropagation();const o=OS.lista.find(x=>x.id===OS.sh?.id);if(o)enviarOrcPDF(o);return}
  if(t.dataset.ospdf){e.stopImmediatePropagation();const o=OS.lista.find(x=>x.id===OS.sh?.id);if(!o)return;gerarPdfOS(o).then(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nomePdfOS(o);document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}).catch(err=>toast(errMsg(err)))}},true);
