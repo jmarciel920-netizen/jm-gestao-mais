@@ -2607,6 +2607,95 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest&&ev.targe
  if(ds.ofprint){imprimir(htmlOSImp(O()),'p-a4');return}
  if(ds.ofrevwa){const o=OS.lista.find(x=>x.id===ds.ofrevwa);if(!o)return;window.open('https://wa.me/'+foneWa(o.fone)+'?text='+encodeURIComponent(msgRev(o)),'_blank','noopener');
   const rev={...o.rev,avisadoEm:hoje()};try{await API.updOS(S.user.uid,o.id,{rev});o.rev=rev;render()}catch(x){}return}});
+/* ===================== LOGO DA EMPRESA E ORÇAMENTO EM PDF (WhatsApp) ===================== */
+/* Logo: guardado no cadastro da empresa (empresas/{uid}.logo) como JPEG reduzido (data URL, até ~200 KB). Sem Storage pago. */
+const logoOk=u=>typeof u==='string'&&u.length<260000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u);
+function blocoLogo(){const l=S.emp&&logoOk(S.emp.logo)?S.emp.logo:'';
+ return `<div class="grp" id="logobox"><div class="t">Logo da empresa</div>
+  ${l?`<div style="background:#fff;border:1px solid var(--line,#dfe3ec);border-radius:10px;padding:10px;text-align:center"><img src="${l}" alt="Logo da empresa" style="max-width:220px;max-height:90px"></div>`:'<p class="mut" style="margin:0 0 6px">Aparece no orçamento em PDF e na impressão da OS.</p>'}
+  <label class="w" style="display:block;margin-top:8px"><span class="mut" style="font-size:13px">${l?'Trocar o logo':'Escolher imagem (PNG ou JPG)'}</span><input type="file" id="logoin" accept="image/png,image/jpeg,image/webp" aria-label="Escolher logo"></label>
+  ${l?'<button class="w" id="logodel" style="margin-top:8px">Tirar o logo</button>':''}</div>`}
+async function reduzirLogo(file){if(!/^image\/(png|jpeg|webp)$/.test(file.type))throw new Error('Use uma imagem PNG ou JPG.');if(file.size>10*1024*1024)throw new Error('Imagem muito grande (máx. 10 MB).');
+ const url=URL.createObjectURL(file);try{const img=await new Promise((ok,er)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>er(new Error('Não consegui abrir essa imagem.'));i.src=url});
+  let W=img.naturalWidth,H=img.naturalHeight;const k=Math.min(1,600/W,240/H);W=Math.max(1,Math.round(W*k));H=Math.max(1,Math.round(H*k));
+  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,W,H);g.drawImage(img,0,0,W,H);
+  let q=0.9,d=c.toDataURL('image/jpeg',q);while(d.length>200000&&q>0.4){q-=0.1;d=c.toDataURL('image/jpeg',q)}if(!logoOk(d))throw new Error('Não consegui reduzir a imagem. Tente outra.');return d}
+ finally{URL.revokeObjectURL(url)}}
+{const _a=abrirDadosEmpresa;abrirDadosEmpresa=function(){_a();const p=()=>{if($('#cderr')&&!$('#logobox'))$('#cderr').insertAdjacentHTML('beforebegin',blocoLogo())};p();
+ const ob=new MutationObserver(p);ob.observe($('#sbox'),{childList:true});const fim=()=>{if(!$('#sheet').classList.contains('on')){ob.disconnect();clearInterval(t)}};const t=setInterval(fim,1000)}}
+document.addEventListener('change',async e=>{if(e.target.id!=='logoin')return;const f=e.target.files&&e.target.files[0];if(!f)return;
+ try{const d=await reduzirLogo(f);await API.saveEmp(S.user.uid,{logo:d});S.emp.logo=d;$('#logobox').outerHTML=blocoLogo();toast('Logo salvo')}catch(err){toast(errMsg(err))}});
+document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t||t.id!=='logodel')return;
+ try{await API.saveEmp(S.user.uid,{logo:null});S.emp.logo=null;$('#logobox').outerHTML=blocoLogo();toast('Logo retirado')}catch(err){toast(errMsg(err))}});
+/* logo também na impressão da OS */
+{const _h=htmlOSImp;htmlOSImp=function(o){const h=_h(o);if(!logoOk(S.emp.logo))return h;return h.replace('<div><b style="font-size:16px">',`<div style="display:flex;gap:10px;align-items:center"><img src="${S.emp.logo}" alt="" style="max-height:56px;max-width:150px"><div><b style="font-size:16px">`).replace('</div><div style="text-align:right">','</div></div><div style="text-align:right">')}}
+
+/* ---------- PDF mínimo (A4, Helvetica, WinAnsi), sem biblioteca externa ---------- */
+const PDFW=(()=>{const w=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];return c=>{const n=c.charCodeAt(0);if(n>=32&&n<127)return w[n-32];const b=c.normalize('NFD')[0];const m=b.charCodeAt(0);return m>=32&&m<127?w[m-32]:556}})();
+const pdfTxt=s=>String(s==null?'':s).replace(/[—–]/g,'-').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/•/g,'-').replace(/…/g,'...').replace(/[^\x20-\x7E\xA0-\xFF]/g,'');
+const pdfLarg=(s,tam,neg)=>[...pdfTxt(s)].reduce((a,c)=>a+PDFW(c),0)*tam/1000*(neg?1.05:1);
+function pdfQuebra(s,tam,max){const out=[];let l='';for(const p of pdfTxt(s).split(/\s+/)){const t=l?l+' '+p:p;if(pdfLarg(t,tam)<=max)l=t;else{if(l)out.push(l);l=p}}if(l)out.push(l);return out.length?out:['']}
+async function gerarPdfOS(o){const V=vocOS(),e=S.emp,pags=[];let ops=[],y=800;const X0=40,X1=555;
+ const esc1=s=>pdfTxt(s).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
+ const T=(x,yy,s,tam=10,neg=false,cor='0 0 0')=>ops.push(`BT ${cor} rg /${neg?'F2':'F1'} ${tam} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td (${esc1(s)}) Tj ET`);
+ const TR=(xr,yy,s,tam=10,neg=false,cor)=>T(xr-pdfLarg(s,tam,neg),yy,s,tam,neg,cor);
+ const L=(x1,y1,x2,y2,cor='0.75 0.78 0.84')=>ops.push(`${cor} RG 0.8 w ${x1} ${y1} m ${x2} ${y2} l S`);
+ const RET=(x,yy,w,h,cor)=>ops.push(`${cor} rg ${x} ${yy} ${w} ${h} re f`);
+ const nova=()=>{pags.push(ops);ops=[];y=800};
+ // logo
+ let img=null;if(logoOk(e.logo)){const im=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=e.logo});
+  if(im){const b64=e.logo.split(',')[1],bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);const k=Math.min(130/im.naturalWidth,55/im.naturalHeight);img={u,w:im.naturalWidth,h:im.naturalHeight,dw:im.naturalWidth*k,dh:im.naturalHeight*k}}}
+ // cabeçalho
+ let xt=X0;if(img){ops.push(`q ${img.dw.toFixed(1)} 0 0 ${img.dh.toFixed(1)} ${X0} ${(y-img.dh+10).toFixed(1)} cm /Im1 Do Q`);xt=X0+img.dw+12}
+ T(xt,y-4,e.razao||e.nome||'',13,true);
+ const sub=[e.cnpj?'CNPJ '+fmtCNPJ(e.cnpj):'',e.fone?fmtFone(e.fone):'',[e.cidade,e.uf].filter(Boolean).join('/')].filter(Boolean).join('  -  ');T(xt,y-19,sub,9,false,'0.3 0.33 0.4');
+ TR(X1,y-4,V.obra?'ORÇAMENTO':'ORÇAMENTO',13,true,'0.07 0.13 0.25');TR(X1,y-19,(V.obra?'Nº ':'OS nº ')+o.num+'  -  '+hoje().split('-').reverse().join('/'),9,false,'0.3 0.33 0.4');
+ y-=(img?Math.max(52,img.dh+8):40);L(X0,y,X1,y,'0.07 0.13 0.25');y-=18;
+ const campo=(r,v)=>{if(!v)return;T(X0,y,r,9,true,'0.3 0.33 0.4');for(const l of pdfQuebra(v,10,X1-X0-95)){T(X0+95,y,l,10);y-=14}};
+ campo('Cliente',o.cli);campo('WhatsApp',o.fone?fmtFone(o.fone):'');
+ if(V.obra){campo('Local',o.veiculo)}else{campo(V.obj,[o.veiculo,o.placa].filter(Boolean).join('  -  '));campo('Km',o.km||'')}
+ campo(V.prob,o.problema);y-=6;
+ // tabela
+ const cQ=X0+6,cD=X0+44,cU=X1-90,cT=X1-6;
+ const cab=()=>{RET(X0,y-6,X1-X0,20,'0.93 0.94 0.97');T(cQ,y,'Qtd',9,true);T(cD,y,'Descrição',9,true);TR(cU,y,'Valor un.',9,true);TR(cT,y,'Total',9,true);y-=22};cab();
+ const linha=i=>{const q=i.tipo==='peca'&&+i.qtd>0?+i.qtd:(i.qtd&&i.tipo!=='peca'?'':1);const ls=pdfQuebra((i.tipo==='peca'?'':(V.mao+': '))+i.desc,10,cU-cD-70);const h=ls.length*13+6;
+  if(y-h<120){nova();cab()}T(cQ,y,String(q).replace('.',','),10);ls.forEach((l,k)=>T(cD,y-k*13,l,10));const pu=i.tipo==='peca'&&+i.pu>0?i.pu:(+q>0?i.valor/(+q||1):i.valor);
+  TR(cU,y,o.matCli&&i.tipo==='peca'?'-':brl(pu),10);TR(cT,y,o.matCli&&i.tipo==='peca'?'cliente':brl(i.valor),10);y-=h;L(X0,y+8,X1,y+8,'0.88 0.9 0.94')};
+ const its=o.itens||[];its.filter(i=>i.tipo==='peca').forEach(linha);its.filter(i=>i.tipo!=='peca').forEach(linha);
+ if(!its.length){T(cD,y,'Sem itens.',10);y-=18}
+ if(y<170){nova()}y-=6;
+ const pe=pecOS(o),mo=totOS(o)-pe;TR(cU,y,V.peca+(V.obra?'':'s'),10);TR(cT,y,o.matCli?'por conta do cliente':brl(pe),10);y-=15;TR(cU,y,V.mao,10);TR(cT,y,brl(mo),10);y-=8;
+ RET(cU-80,y-20,X1-(cU-80),24,'0.07 0.13 0.25');TR(cU,y-12,'TOTAL',11,true,'1 1 1');TR(cT,y-12,brl(totOS(o)),12,true,'1 1 1');y-=34;
+ if(o.sinal){TR(cU,y,'Sinal pago',10);TR(cT,y,brl(o.sinal),10);y-=14;TR(cU,y,'Falta',10,true);TR(cT,y,brl(faltaOS(o)),10,true);y-=18}
+ const obs=[V.obra?`Orçamento válido por ${o.validade||15} dias.`:'Orçamento sujeito à aprovação do cliente.',o.prazo?`Prazo: ${o.prazo} dia(s) de serviço.`:'',!V.obra&&(o.garantia==null||o.garantia>0)?`Garantia de ${o.garantia==null?90:o.garantia} dias sobre os serviços executados.`:''].filter(Boolean);
+ for(const s of obs){for(const l of pdfQuebra(s,9,X1-X0)){T(X0,y,l,9,false,'0.3 0.33 0.4');y-=12}}
+ nova();
+ // monta o arquivo
+ const enc=s=>{const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i)&255;return u};
+ const objs=[];const add=partes=>{objs.push(partes);return objs.length};
+ const idCat=add(null),idPags=add(null),idF1=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),idF2=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+ let idIm=0;if(img)idIm=add([enc(`<< /Type /XObject /Subtype /Image /Width ${img.w} /Height ${img.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.u.length} >>\nstream\n`),img.u,enc('\nendstream')]);
+ const kids=[];pags.forEach((p,i)=>{const c=p.join('\n')+(pags.length>1?`\nBT 0.45 0.48 0.55 rg /F1 8 Tf 520 24 Td (${i+1}/${pags.length}) Tj ET`:'')+`\nBT 0.45 0.48 0.55 rg /F1 8 Tf 40 24 Td (Gerado pelo JM Gest\\343o+) Tj ET`;
+  const ic=add([enc(`<< /Length ${enc(c).length} >>\nstream\n`),enc(c),enc('\nendstream')]);
+  kids.push(add(`<< /Type /Page /Parent ${idPags} 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${idF1} 0 R /F2 ${idF2} 0 R >>${idIm?` /XObject << /Im1 ${idIm} 0 R >>`:''} >> /Contents ${ic} 0 R >>`))});
+ objs[idCat-1]=`<< /Type /Catalog /Pages ${idPags} 0 R >>`;objs[idPags-1]=`<< /Type /Pages /Kids [${kids.map(k=>k+' 0 R').join(' ')}] /Count ${kids.length} >>`;
+ const out=[enc('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n')];let pos=out[0].length;const xref=[];
+ objs.forEach((ob,i)=>{xref.push(pos);const parts=[enc(`${i+1} 0 obj\n`),...(typeof ob==='string'?[enc(pdfTxt(ob))]:ob),enc('\nendobj\n')];parts.forEach(p=>{out.push(p);pos+=p.length})});
+ const xs=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+xref.map(p=>String(p).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length+1} /Root ${idCat} 0 R >>\nstartxref\n${pos}\n%%EOF`;out.push(enc(xs));
+ return new Blob(out,{type:'application/pdf'})}
+const nomePdfOS=o=>((vocOS().obra?'Orcamento-':'Orcamento-OS-')+o.num+'-'+String(o.cli||'').normalize('NFD').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,30)+'.pdf');
+async function enviarOrcPDF(o){const txt=msgOS(o,'orc'),podeArq=!!(navigator.canShare&&navigator.canShare({files:[new File(['x'],'t.pdf',{type:'application/pdf'})]}));
+ const w=podeArq?null:window.open('','_blank');if(w)try{w.opener=null}catch(_){}
+ try{const b=await gerarPdfOS(o),f=new File([b],nomePdfOS(o),{type:'application/pdf'});
+  if(podeArq){try{await navigator.share({files:[f],text:txt});return}catch(err){if(err&&err.name==='AbortError')return}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
+  const u='https://wa.me/'+foneWa(o.fone)+'?text='+encodeURIComponent(txt);if(w)w.location.href=u;else window.open(u,'_blank','noopener');
+  toast('PDF baixado. No WhatsApp, toque no clipe e anexe o arquivo '+f.name)}catch(err){if(w)w.close();toast(errMsg(err))}}
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
+ if(t.dataset.oswa==='orc'){e.stopImmediatePropagation();const o=OS.lista.find(x=>x.id===OS.sh?.id);if(o)enviarOrcPDF(o);return}
+ if(t.dataset.ospdf){e.stopImmediatePropagation();const o=OS.lista.find(x=>x.id===OS.sh?.id);if(!o)return;gerarPdfOS(o).then(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nomePdfOS(o);document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}).catch(err=>toast(errMsg(err)))}},true);
+{const _r=renderOS;renderOS=function(){_r();const b=document.querySelector('[data-oswa="orc"]');if(b&&!document.querySelector('[data-ospdf]')){b.textContent='Mandar orçamento em PDF no WhatsApp';b.insertAdjacentHTML('afterend','<button class="w" data-ospdf="1">Baixar PDF do orçamento</button>')}}}
+
 /* barra de cima, menu lateral e ações rápidas */
 function topoLoja(){const e=S.emp;return `<header class="lt"><div class="lt-in">
  <button class="lt-b" id="pnmenu" aria-label="Abrir menu" aria-expanded="${PN.menu}">${IC.menu}</button>
