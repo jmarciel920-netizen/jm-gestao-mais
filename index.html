@@ -2746,6 +2746,19 @@ const modoPecas=()=>usaEst()&&!usaLoja();
 {const _g=guardaProduto;guardaProduto=function(){_g();const ed=LJ.ed,p=ed&&ed.p;if(!p||!$('#prpecas'))return;ed.tams=['Único'];ed.cores=['Único'];
  p.un=$('#prun').value;if(!p.vars.length)syncVars();const q=parseValor($('#prestq').value||'0');p.vars[0].est=q>0?Math.round(q*1000)/1000:0;p.vars[0].ean=soDig($('#preanq').value).slice(0,14)}}
 
+/* ===================== BOTÕES DE ARQUIVO EM PORTUGUÊS ===================== */
+/* O botão nativo do navegador ("Choose File / No file chosen") segue o idioma do Windows/Chrome. Trocamos por um botão nosso. */
+const ARQ_TXT={logoin:'Escolher imagem',xcfile:'Escolher arquivos XML',plfile:'Escolher planilha'};
+function arqPt(inp){if(inp.dataset.pt||inp.id==='opsin')return;inp.dataset.pt='1';
+ inp.style.cssText+=';position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;overflow:hidden!important;pointer-events:none';
+ const b=document.createElement('button');b.type='button';b.className='w';b.style.marginTop='6px';b.textContent='📎 '+(ARQ_TXT[inp.id]||(inp.multiple?'Escolher arquivos':'Escolher arquivo'));
+ const n=document.createElement('div');n.className='mut';n.style.cssText='font-size:13px;margin-top:4px';n.textContent=inp.multiple?'Nenhum arquivo escolhido':'Nenhum arquivo escolhido';
+ b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();inp.click()});
+ inp.addEventListener('change',()=>{const f=[...(inp.files||[])];n.textContent=f.length?(f.length===1?f[0].name:f.length+' arquivos escolhidos'):'Nenhum arquivo escolhido'});
+ inp.insertAdjacentElement('afterend',n);inp.insertAdjacentElement('afterend',b)}
+new MutationObserver(()=>document.querySelectorAll('input[type=file]:not([data-pt])').forEach(arqPt)).observe(document.body,{childList:true,subtree:true});
+document.querySelectorAll('input[type=file]').forEach(arqPt);
+
 /* barra de cima, menu lateral e ações rápidas */
 function topoLoja(){const e=S.emp;return `<header class="lt"><div class="lt-in">
  <button class="lt-b" id="pnmenu" aria-label="Abrir menu" aria-expanded="${PN.menu}">${IC.menu}</button>
