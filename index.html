@@ -2697,6 +2697,37 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  if(t.dataset.ospdf){e.stopImmediatePropagation();const o=OS.lista.find(x=>x.id===OS.sh?.id);if(!o)return;gerarPdfOS(o).then(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nomePdfOS(o);document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}).catch(err=>toast(errMsg(err)))}},true);
 {const _r=renderOS;renderOS=function(){_r();const b=document.querySelector('[data-oswa="orc"]');if(b&&!document.querySelector('[data-ospdf]')){b.textContent='Mandar orçamento em PDF no WhatsApp';b.insertAdjacentHTML('afterend','<button class="w" data-ospdf="1">Baixar PDF do orçamento</button>')}}}
 
+/* ===================== EDITAR OS (inclusive finalizada) ===================== */
+/* Dados (cliente, telefone, veículo, placa, km, problema): edita em qualquer etapa, sem mexer no caixa.
+   Peças e valores de OS entregue: desfaz a entrega (recebimento sai do caixa, peças voltam ao estoque), ajusta e entrega de novo. */
+function abrirEditDadosOS(){const o=OS.lista.find(x=>x.id===OS.sh.id);if(!o)return;const V=vocOS();OS.sh.voltar=o.id;
+ const f=(id,rot,val,ph='',extra='')=>`<label>${rot}<input id="${id}" value="${esc(val||'')}" placeholder="${esc(ph)}" ${extra}></label>`;
+ sheetOS(`<div class="hd"><h2>Editar ${V.obra?'orçamento nº ':'OS #'}${o.num}</h2><button class="x" id="osedvolta" aria-label="Voltar">×</button></div><div class="stack">
+  ${f('edcli','Cliente',o.cli,'Nome do cliente','autocomplete="off"')}${f('edfone','WhatsApp',o.fone,'(67) 99999-9999','inputmode="tel"')}
+  ${f('edveic',V.obra?'Endereço do serviço':V.obj,o.veiculo,V.objPh||'')}${V.obra?'':f('edplaca',V.id2||'Placa',o.placa,V.id2Ph||'')}${V.km?f('edkm','Km',o.km,'','inputmode="numeric"'):''}
+  ${f('edprob',V.prob,o.problema,V.probPh||'')}<div id="ederr"></div>
+  <button class="pri w" id="edsalva" style="min-height:52px">Salvar alterações</button></div>`)}
+async function salvarEditDadosOS(){const o=OS.lista.find(x=>x.id===OS.sh.voltar);if(!o)return;const g=id=>($(id)?.value||'').trim();
+ const up={cli:g('#edcli').slice(0,60),fone:g('#edfone').slice(0,20),veiculo:g('#edveic').slice(0,80),problema:g('#edprob').slice(0,120)};
+ if($('#edplaca'))up.placa=g('#edplaca').toUpperCase().slice(0,20);if($('#edkm'))up.km=g('#edkm').slice(0,10);
+ if(!up.cli){$('#ederr').innerHTML='<div class="err">Digite o nome do cliente.</div>';return}
+ try{await API.updOS(S.user.uid,o.id,up);Object.assign(o,up);OS.sh.id=o.id;render();renderOS();toast('Dados da OS salvos')}catch(err){$('#ederr').innerHTML=`<div class="err">${esc(errMsg(err))}</div>`}}
+function confirmarAlterarOS(){const o=OS.lista.find(x=>x.id===OS.sh.id);if(!o)return;const V=vocOS();OS.sh.voltar=o.id;
+ const cx=(o.lancIds||[]).length,cred=(o.lancIds||[]).some(i=>String(i).startsWith('cred:'));
+ sheetOS(`<div class="hd"><h2>Alterar ${V.obra?'orçamento nº ':'OS #'}${o.num}</h2><button class="x" id="osedvolta" aria-label="Voltar">×</button></div>
+  <p>Para mudar peças, serviços ou valores de uma ${V.obra?'obra recebida':'OS entregue'}, o sistema desfaz a entrega primeiro:</p>
+  <ul style="margin:0 0 10px 18px;padding:0">${cx?`<li>${cred?'as parcelas do crediário são apagadas':'o recebimento sai do caixa'};</li>`:''}${o.estBaixado?'<li>as peças voltam ao estoque;</li>':''}<li>a ${V.obra?'obra':'OS'} volta para <b>Pronto</b>.</li></ul>
+  <p class="mut">Depois de ajustar, toque em ${V.obra?'Receber':'Entregar'} de novo. Os dados do cliente e do ${V.obra?'local':'veículo'} você muda em <b>Editar dados</b>, sem desfazer nada.</p>
+  <div class="acts"><button id="osedvolta">Cancelar</button><button class="dk" id="osedalterar">Desfazer e alterar</button></div>`)}
+document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t)return;
+ if(t.dataset.osedit){abrirEditDadosOS();return}
+ if(t.dataset.osaltera){confirmarAlterarOS();return}
+ if(t.id==='osedvolta'){const id=OS.sh&&OS.sh.voltar;if(id){OS.sh.id=id;renderOS()}else fecharSheet();return}
+ if(t.id==='edsalva'){salvarEditDadosOS();return}
+ if(t.id==='osedalterar'){t.disabled=true;OS.sh.id=OS.sh.voltar;await reabrirOS();renderOS();return}});
+{const _r=renderOS;renderOS=function(){_r();const o=OS.lista.find(x=>x.id===OS.sh.id);if(!o)return;const del=document.querySelector('[data-osdel]');if(!del||document.querySelector('[data-osedit]'))return;
+ del.insertAdjacentHTML('beforebegin',`${o.status==='entregue'?`<button class="w" data-osaltera="1">Alterar peças e valores</button>`:''}<button class="w" data-osedit="1">Editar dados (cliente, ${vocOS().obra?'local':'veículo'}, problema)</button>`)}}
+
 /* barra de cima, menu lateral e ações rápidas */
 function topoLoja(){const e=S.emp;return `<header class="lt"><div class="lt-in">
  <button class="lt-b" id="pnmenu" aria-label="Abrir menu" aria-expanded="${PN.menu}">${IC.menu}</button>
