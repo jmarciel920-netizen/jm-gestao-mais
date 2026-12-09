@@ -2785,7 +2785,7 @@ async function gerarImgOS(o){const V=vocOS(),e=S.emp,W=1080,P=56,AZ='#13203f',OU
   y+=70;
   const obs=[V.obra?`Orçamento válido por ${o.validade||15} dias.`:'Orçamento sujeito à aprovação.',o.prazo?`Prazo: ${o.prazo} dia(s) de serviço.`:'',!V.obra&&(o.garantia==null||o.garantia>0)?`Garantia de ${o.garantia==null?90:o.garantia} dias sobre os serviços.`:''].filter(Boolean);
   for(const s of obs){for(const l of linhas(s,26,'400',W-2*P)){T(l,P,y,26,CI);y+=36}}
-  y+=24;T('Para aprovar, é só responder esta mensagem. 👍',P,y,28,AZ,'700');y+=60;
+  y+=24;T(o.aprovT&&o.status==='orcamento'?'Para aprovar, toque no link que veio na mensagem. 👍':'Para aprovar, é só responder esta mensagem. 👍',P,y,28,AZ,'700');y+=60;
   RR(0,y,W,70,0,'#f4f6fa');T('Feito com JM Gestão+',W/2,y+44,22,CI,'400','center');y+=70;return y};
  const tmp=document.createElement('canvas').getContext('2d');const H=Math.ceil(desenha(tmp,false));
  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,W,H);desenha(c,true);
@@ -2804,6 +2804,66 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  if(t.dataset.oswa==='orc'){e.stopImmediatePropagation();if(o)enviarOrcImg(o);return}
  if(t.dataset.osimg){e.stopImmediatePropagation();if(!o)return;gerarImgOS(o).then(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nomeImgOS(o);document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}).catch(err=>toast(errMsg(err)))}},true);
 {const _r=renderOS;renderOS=function(){_r();const b=document.querySelector('[data-oswa="orc"]');if(b){b.textContent='Mandar orçamento no WhatsApp (imagem)';const pd=document.querySelector('[data-ospdf]');if(pd&&!document.querySelector('[data-osimg]')){pd.textContent='Baixar PDF';pd.insertAdjacentHTML('beforebegin','<button class="w" data-osimg="1">Baixar imagem do orçamento</button>')}}}}
+
+/* ===================== APROVAÇÃO DE ORÇAMENTO POR LINK ===================== */
+/* Ao mandar o orçamento, cria aprovacoes/{código aleatório} com um resumo (sem telefone). O cliente abre ?aprovar=código,
+   vê o resumo e toca em Aprovar ou Não aprovar (uma vez, até 30 dias). O sistema da oficina confere e muda a OS sozinho. */
+const APROV_PRAZO=30*864e5;
+const tokenAprov=()=>{const b=crypto.getRandomValues(new Uint8Array(24));return btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const AP={
+ async salvar(t,d){if(DEMO){const m=demoStore.get('ap_all',{});m[t]={...d,criadoEm:Date.now()};demoStore.set('ap_all',m);return}await db.collection('aprovacoes').doc(t).set({...d,criadoEm:fb.firestore.FieldValue.serverTimestamp()})},
+ async ler(t){if(DEMO){return (demoStore.get('ap_all',{}))[t]||null}const d=await db.collection('aprovacoes').doc(t).get();return d.exists?d.data():null},
+ async responder(t,st,obs){if(DEMO){const m=demoStore.get('ap_all',{});if(!m[t]||m[t].status!=='pendente')throw new Error('Este orçamento já foi respondido.');m[t]={...m[t],status:st,respEm:Date.now(),obs};demoStore.set('ap_all',m);return}
+  await db.collection('aprovacoes').doc(t).update({status:st,respEm:fb.firestore.FieldValue.serverTimestamp(),obs})},
+ async apagar(t){if(DEMO){const m=demoStore.get('ap_all',{});delete m[t];demoStore.set('ap_all',m);return}try{await db.collection('aprovacoes').doc(t).delete()}catch(_){}}};
+const linkAprov=t=>DEMO?location.origin+location.pathname+'?demo&aprovar='+t:'https://jmgestaomais.com.br/?aprovar='+t;
+function resumoAprov(o){const V=vocOS(),e=S.emp;return{uid:S.user.uid,osId:o.id,num:o.num,sig:V.obra?'Orçamento nº':'OS nº',emp:String(e.nome||e.razao||'').slice(0,80),
+ ...(logoOk(e.logo)?{logo:e.logo}:{}),cli:String(o.cli||'').split(' ')[0].slice(0,40),obj:String(V.obra?(o.veiculo||''):[o.veiculo,o.placa].filter(Boolean).join(' · ')).slice(0,80),
+ itens:(o.itens||[]).slice(0,100).map(i=>({d:String((qtdOS(i)||'')+i.desc).slice(0,110),v:o.matCli&&i.tipo==='peca'?0:Math.round((+i.valor||0)*100)/100,t:i.tipo==='peca'?'p':'m'})),
+ total:Math.round(totOS(o)*100)/100,expira:Date.now()+APROV_PRAZO,status:'pendente'}}
+async function prepararAprov(o){if(o.status!=='orcamento'||!usaOS())return null;let t=o.aprovT;
+ try{if(t){const a=await AP.ler(t);if(!a||a.status!=='pendente')t=null}}catch(_){t=null}
+ if(!t)t=tokenAprov();await AP.salvar(t,resumoAprov(o));if(o.aprovT!==t){await API.updOS(S.user.uid,o.id,{aprovT:t,aprovEm:hoje()});o.aprovT=t;o.aprovEm=hoje()}return t}
+/* mensagem do WhatsApp com o link */
+{const _m=msgOS;msgOS=function(o,tipo){const m=_m(o,tipo);if(tipo!=='orc'||!o.aprovT||o.status!=='orcamento')return m;return m+'\n\n✅ Para aprovar ou não, toque no link:\n'+linkAprov(o.aprovT)}}
+/* antes de mandar, cria o link (a imagem/mensagem já saem com ele) */
+window.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('button');if(!t||t.dataset.oswa!=='orc'||t.dataset.apok)return;const o=OS.lista&&OS.lista.find(x=>x.id===OS.sh?.id);if(!o||o.status!=='orcamento')return;
+ e.stopImmediatePropagation();t.disabled=true;const tx=t.textContent;t.textContent='Preparando o link de aprovação…';
+ try{await prepararAprov(o);try{renderOS()}catch(_){}}catch(err){toast('Não consegui criar o link de aprovação: '+errMsg(err)+'. O orçamento vai sem o link.',6000)}
+ const nb=document.querySelector('[data-oswa="orc"]')||t;nb.disabled=false;nb.dataset.apok='1';nb.click();delete nb.dataset.apok},true);
+/* conferir respostas e mudar a OS sozinho */
+let apSync=0;
+async function syncAprov(silencio){if(!S.user||S.isAdmin||!usaOS()||!OS.ok)return;const L=OS.lista.filter(o=>o.aprovT&&o.status==='orcamento'&&!o.aprovResp).slice(0,25);let mudou=0;
+ for(const o of L){try{const a=await AP.ler(o.aprovT);if(!a||a.status==='pendente')continue;const up=a.status==='aprovado'?{status:'aprovado',aprovResp:'aprovado',aprovObs:a.obs||''}:{aprovResp:'recusado',aprovObs:a.obs||''};
+  await API.updOS(S.user.uid,o.id,up);Object.assign(o,up);mudou++;if(!silencio)toast((a.status==='aprovado'?'✅ '+o.cli+' aprovou o orçamento da OS #':'❌ '+o.cli+' não aprovou o orçamento da OS #')+o.num,8000)}catch(_){}}
+ if(mudou){render();if(OS.sh&&OS.sh.id&&$('#sheet').classList.contains('on'))try{renderOS()}catch(_){}}}
+{const _c=carregarOS;carregarOS=async function(){await _c();syncAprov(false)}}
+setInterval(()=>{if(document.visibilityState==='visible')syncAprov(false)},60000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncAprov(false)});
+/* na OS: mostra a situação da aprovação */
+{const _r=renderOS;renderOS=function(){_r();const o=OS.lista.find(x=>x.id===OS.sh.id);if(!o||!o.aprovT)return;const pill=document.querySelector('#sbox .pill');if(!pill||document.querySelector('#apinfo'))return;
+ const txt=o.aprovResp==='aprovado'?`✅ Aprovado pelo cliente no link${o.aprovObs?': "'+esc(o.aprovObs)+'"':''}`:o.aprovResp==='recusado'?`❌ O cliente não aprovou no link${o.aprovObs?': "'+esc(o.aprovObs)+'"':''}`:o.status==='orcamento'?`⏳ Link de aprovação enviado em ${dBR(o.aprovEm||hoje())}. Assim que o cliente responder, a OS muda sozinha.`:'';
+ if(txt)pill.insertAdjacentHTML('afterend',`<p id="apinfo" class="mut" style="margin:6px 0 0;font-size:14px">${txt}</p>`)}}
+/* ---------- página pública do cliente: ?aprovar=código ---------- */
+const AP_T=(location.search.match(/[?&]aprovar=([A-Za-z0-9_-]{30,64})/)||[])[1]||'';
+async function telaAprovar(){const box=$('#app');box.innerHTML='<div class="center"><p class="mut">Abrindo o orçamento…</p></div>';let a;
+ try{a=await AP.ler(AP_T)}catch(_){a=null}
+ if(!a){box.innerHTML=`<main class="wrap" style="max-width:560px"><div class="card"><h2>Orçamento não encontrado</h2><p class="mut">Confira se o link está completo ou peça um novo para a oficina.</p></div></main>`;return}
+ const venc=(+a.expira||0)<Date.now(),resp=a.status!=='pendente';
+ const its=(a.itens||[]).map(i=>`<div class="li" style="padding:8px 0"><div>${esc(i.d)}</div><div class="v">${i.v?brl(i.v):'—'}</div></div>`).join('')||'<p class="mut">Sem itens.</p>';
+ box.innerHTML=`<main class="wrap" style="max-width:560px;padding-bottom:40px">
+  <div class="card" style="background:#13203f;color:#fff;display:flex;gap:14px;align-items:center">${a.logo&&logoOk(a.logo)?`<img src="${a.logo}" alt="" style="height:64px;max-width:120px;object-fit:contain;background:#fff;border-radius:10px;padding:4px">`:''}<div><b style="font-size:20px">${esc(a.emp)}</b><div style="color:#c9d2e6">${esc(a.sig)} ${esc(String(a.num))}</div></div></div>
+  <div class="card"><p style="margin:0 0 4px">Olá${a.cli?', '+esc(a.cli):''}! Este é o orçamento${a.obj?' de <b>'+esc(a.obj)+'</b>':''}.</p>${its}
+   <div class="li" style="padding-top:12px"><b style="font-size:18px">Total</b><div class="v" style="font-size:24px">${brl(a.total)}</div></div></div>
+  <div class="card" id="apbox">${resp?`<h3>${a.status==='aprovado'?'✅ Orçamento aprovado':'❌ Orçamento não aprovado'}</h3><p class="mut">Sua resposta já foi enviada para a ${esc(a.emp)}. Obrigado!</p>`:venc?`<h3>Este link venceu</h3><p class="mut">Peça um orçamento atualizado para a ${esc(a.emp)}.</p>`:
+   `<label>Quer deixar um recado? (opcional)<textarea id="apobs" maxlength="300" rows="2" placeholder="Ex.: pode fazer, passo aí amanhã"></textarea></label><div id="aperr"></div>
+   <button class="pri w" id="apsim" style="min-height:56px;margin-top:10px">Aprovar orçamento</button><button class="w" id="apnao" style="margin-top:8px">Não aprovar</button>`}</div>
+  <p class="mut" style="text-align:center;font-size:12px">Orçamento enviado pelo JM Gestão+. Esta página mostra só este orçamento.</p></main>`}
+document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t||!AP_T||!['apsim','apnao'].includes(t.id))return;
+ const st=t.id==='apsim'?'aprovado':'recusado',obs=($('#apobs')?.value||'').trim().slice(0,300);document.querySelectorAll('#apbox button').forEach(b=>b.disabled=true);
+ try{await AP.responder(AP_T,st,obs);$('#apbox').innerHTML=`<h3>${st==='aprovado'?'✅ Orçamento aprovado!':'Resposta enviada'}</h3><p class="mut">${st==='aprovado'?'A oficina já foi avisada. Obrigado pela confiança!':'A oficina foi avisada de que você não aprovou.'}</p>`}
+ catch(err){document.querySelectorAll('#apbox button').forEach(b=>b.disabled=false);$('#aperr').innerHTML=`<div class="err">Não consegui enviar. ${esc(errMsg(err))}</div>`}});
+if(AP_T){const _rd=render;render=function(){if(!document.getElementById('apbox')&&!render._ap){render._ap=1;telaAprovar()}};}
 
 /* logo da empresa também na barra de cima do sistema */
 {const _t=topoLoja;topoLoja=function(){const h=_t();if(!S.emp||!logoOk(S.emp.logo))return h;
