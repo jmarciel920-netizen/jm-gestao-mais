@@ -651,6 +651,7 @@ function vInicio(){
  ${usaRecor()?cardFixos():''}
  ${usaOS()?(()=>{const ab=OS.lista.filter(o=>o.status!=='entregue');return `<a href="#os" class="card" style="display:block;text-decoration:none;color:inherit"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><b>${vocOS().tit}</b><div class="mut">${ab.length?ab.length+' em aberto · '+brl(ab.reduce((s,o)=>s+totOS(o),0))+(ab.filter(o=>o.status==='pronto').length?' · '+ab.filter(o=>o.status==='pronto').length+' pronta(s)':''):'Nenhuma em aberto'}</div></div><span class="pill p-g">Abrir</span></div></a>`})():''}
  ${dica('inicio')}
+ ${cardGuiaDAS()}
  ${S.emp.dasLembrete?`<div class="card" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
   <div style="flex:1 1 220px"><h3>Imposto do mês (DAS)</h3><p class="mut" style="margin:4px 0 0">${das.txt}</p></div>
   ${das.st==='ok'?'<span class="pill p-in">Pago</span>':`<button data-das="1">Já paguei</button>`}</div>`:''}
@@ -2149,7 +2150,7 @@ function vInicioLoja(){const h=hoje(),V=vendasDia(h),t=V.reduce((s,v)=>s+v.total
   <span class="tl-ic">${IC[ic]}</span><span class="tl-tx"><b>${tit}</b><small>${desc}</small>${m?`<span class="tl-m">${m}</span>`:''}</span>
   <span class="tl-art" aria-hidden="true">${IC[ic]}</span>${f?`<kbd>${f}</kbd>`:''}</button>`};
  return shell(`<div class="painel"><section class="tiles" aria-label="Atalhos">${bloco.map(tile).join('')}</section>
- <aside class="pside">
+ <aside class="pside">${cardGuiaDAS()}
   <div class="card hoje"><div class="mut">Vendido hoje</div><div class="big v">${brl(t)}</div><div class="mut">${V.length?`${V.length} venda${V.length>1?'s':''} · ticket médio ${brl(t/V.length)}`:'O caixa está esperando a primeira venda.'}</div>
    ${Object.keys(porForma).length?`<div class="formas">${Object.entries(porForma).sort((a,b)=>b[1]-a[1]).map(([f,v])=>`<div><span>${esc(f)}</span><b class="v">${brl(v)}</b></div>`).join('')}</div>`:''}
    <button class="pri w" data-tela="vender" style="margin-top:12px">Abrir o caixa <kbd class="kd">F2</kbd></button></div>
@@ -2203,7 +2204,7 @@ function vInicioServ(){const h=hoje(),D=usaAgenda()?doDia(h).filter(a=>a.status!
   <span class="tl-ic">${IC[ic]}</span><span class="tl-tx"><b>${tit}</b><small>${desc}</small>${m?`<span class="tl-m">${m}</span>`:''}</span>
   <span class="tl-art" aria-hidden="true">${IC[ic]}</span>${f?`<kbd>${f}</kbd>`:''}</button>`};
  return shell(`<div class="painel"><section class="tiles" aria-label="Atalhos">${bloco.map(tile).join('')}</section>
- <aside class="pside">
+ <aside class="pside">${cardGuiaDAS()}
   <div class="card hoje"><div class="mut">Entrou hoje</div><div class="big v">${brl(entHoje)}</div><div class="mut">${aRec?'A receber: <b>'+brl(aRec)+'</b>':'Nada pendente para receber.'}</div>
    ${usaAgenda()?`<div class="formas" style="margin-top:10px">${D.length?D.slice(0,6).map(a=>`<div><span>${esc(a.hora)} · ${esc(String(a.cli).split(' ')[0])}${a.conf?' ✓':''}</span><b class="v">${esc(a.servico||'')}</b></div>`).join(''):'<div><span class="mut">Nenhum horário hoje</span></div>'}</div>`:''}
    <button class="pri w" data-tela="${bloco[0][0]}" style="margin-top:12px">${bloco[0][1]} <kbd class="kd">${bloco[0][5]||''}</kbd></button></div>
@@ -2865,6 +2866,145 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  catch(err){document.querySelectorAll('#apbox button').forEach(b=>b.disabled=false);$('#aperr').innerHTML=`<div class="err">Não consegui enviar. ${esc(errMsg(err))}</div>`}});
 if(AP_T){const _rd=render;render=function(){if(!document.getElementById('apbox')&&!render._ap){render._ap=1;telaAprovar()}};}
 
+/* ===================== GUIA DO DAS NO APP (MEI) =====================
+   O escritório envia a guia (PDF) pelo painel; o cliente vê valor, vencimento,
+   copia o código de barras e baixa o PDF. Só aparece se o escritório ligar
+   "Mostrar a guia do DAS no app" (campo dasApp, que só o escritório altera).
+   O sistema não acompanha se o cliente pagou. */
+const GD={uid:null,lista:[],ok:false,carregando:false};
+const GDA={uid:null,lista:[],ok:false,carregando:false,form:null,aviso:''};
+const MES_ABR=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+const compTxt=c=>{const [y,m]=String(c||'').split('-');return (MESES[+m-1]||'')+' de '+y};
+const compCurto=c=>{const [y,m]=String(c||'').split('-');return (MES_ABR[+m-1]||'')+'/'+y};
+const fmtDataLonga=s=>{const [y,m,d]=String(s||'').split('-');return d+'/'+m+'/'+y};
+
+/* código de barras de arrecadação (começa com 8): 44 dígitos; linha digitável: 48 */
+function dvMod10(s){let t=0,p=2;for(let i=s.length-1;i>=0;i--){let r=+s[i]*p;t+=r>9?Math.floor(r/10)+r%10:r;p=p===2?1:2}return (10-t%10)%10}
+function dvMod11(s){let t=0,p=2;for(let i=s.length-1;i>=0;i--){t+=+s[i]*p;p=p===9?2:p+1}const r=t%11;return r<2?0:11-r}
+function linhaDAS(txt){const d=soDig(txt);let cb='',linha='';
+ if(d.length===48&&d[0]==='8'){linha=d;cb=[0,12,24,36].map(i=>d.slice(i,i+11)).join('')}
+ else if(d.length===44&&d[0]==='8'){cb=d}
+ else return {ok:false,erro:'O código precisa ter 48 números (linha digitável) e começar com 8.'};
+ const mod=['6','7'].includes(cb[2])?dvMod10:['8','9'].includes(cb[2])?dvMod11:null;
+ if(!mod)return {ok:false,erro:'Esse código não é de uma guia de imposto.'};
+ const blocos=[0,11,22,33].map(i=>cb.slice(i,i+11));
+ const nova=blocos.map(b=>b+mod(b)).join('');
+ let confere=mod(cb.slice(0,3)+cb.slice(4))===+cb[3];
+ if(linha&&linha!==nova)confere=false;
+ const valor=['6','8'].includes(cb[2])?+cb.slice(4,15)/100:0;
+ return {ok:true,linha:nova,valor,confere}}
+const fmtLinha=l=>String(l||'').replace(/(\d{11})(\d)/g,'$1-$2 ').trim();
+
+/* lê o texto do PDF da guia (best effort: se não achar, o escritório preenche) */
+function a85(s){s=s.replace(/\s/g,'');const i0=s.startsWith('<~')?2:0,f=s.indexOf('~>');s=s.slice(i0,f<0?s.length:f);const o=[];let g=[];
+ for(const ch of s){if(ch==='z'&&!g.length){o.push(0,0,0,0);continue}g.push(ch.charCodeAt(0)-33);if(g.length===5){let v=0;for(const x of g)v=v*85+x;o.push(v>>>24&255,v>>>16&255,v>>>8&255,v&255);g=[]}}
+ if(g.length){const n=g.length;while(g.length<5)g.push(84);let v=0;for(const x of g)v=v*85+x;o.push(...[v>>>24&255,v>>>16&255,v>>>8&255,v&255].slice(0,n-1))}
+ return new Uint8Array(o)}
+async function textoPdf(buf){const u=new Uint8Array(buf);let bin='';for(let i=0;i<u.length;i+=8192)bin+=String.fromCharCode.apply(null,u.subarray(i,i+8192));
+ const partes=[bin];const re=/stream\r?\n/g;let m;
+ while((m=re.exec(bin))){const ini=m.index+m[0].length,fim=bin.indexOf('endstream',ini);if(fim<0)break;
+  const dic=bin.slice(Math.max(0,m.index-300),m.index);
+  const dd=dic.slice(dic.lastIndexOf('<<'));
+  if(/FlateDecode/.test(dd)){try{let c=u.subarray(ini,fim);if(/ASCII85Decode/.test(dd))c=a85(bin.slice(ini,fim));
+   partes.push(await new Response(new Blob([c]).stream().pipeThrough(new DecompressionStream('deflate'))).text())}catch(_){}}
+  re.lastIndex=fim}
+ const txt=partes.join('\n');
+ const lit=[...txt.matchAll(/\(((?:\\.|[^\\)])*)\)/g)].map(x=>x[1].replace(/\\(\d{3})/g,(_,o)=>String.fromCharCode(parseInt(o,8))).replace(/\\(.)/g,'$1'));
+ return lit.join(' ')+'\n'+txt}
+async function lerPdfDAS(file){const t=await textoPdf(await file.arrayBuffer());const r={};
+ const ld=t.match(/8\d{10}\D{0,3}\d\D{0,3}\d{11}\D{0,3}\d\D{0,3}\d{11}\D{0,3}\d\D{0,3}\d{11}\D{0,3}\d/);
+ if(ld){const x=linhaDAS(ld[0]);if(x.ok){r.linha=x.linha;r.valor=x.valor;r.confere=x.confere}}
+ const vc=t.match(/(?:Pagar\s+(?:este\s+documento\s+)?at[ée]|Vencimento|Data\s+de\s+Vencimento)[^0-9]{0,40}(\d{2})\/(\d{2})\/(\d{4})/i);
+ if(vc)r.venc=vc[3]+'-'+vc[2]+'-'+vc[1];
+ const pa=t.match(/Per[ií]odo\s+de\s+Apura[cç][aã]o[^A-Za-z0-9]{0,40}([A-Za-zçÇ]+)\s*\/\s*(\d{4})/i)||t.match(/Per[ií]odo\s+de\s+Apura[cç][aã]o[^0-9]{0,40}(\d{2})\/(\d{4})/i);
+ if(pa){let m=+pa[1];if(!m){const i=MESES.findIndex(x=>x.toLowerCase().startsWith(pa[1].toLowerCase().slice(0,3)));m=i+1}if(m>=1&&m<=12)r.comp=pa[2]+'-'+pad(m)}
+ if(!r.comp&&r.venc){const [y,mm]=r.venc.split('-').map(Number);const d=new Date(y,mm-2,1);r.comp=d.getFullYear()+'-'+pad(d.getMonth()+1)}
+ if(r.comp&&!r.venc){const [y,mm]=r.comp.split('-').map(Number);const d=new Date(y,mm,20);r.venc=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-20';r.vencPadrao=true}
+ return r}
+const paraB64=buf=>{const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+function baixarGuia(g){if(!g||!g.pdf)return;const bin=atob(g.pdf),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+ const nome='DAS-'+g.comp+'.pdf',b=new Blob([u],{type:'application/pdf'});
+ if(ehCelular()&&navigator.canShare){const f=new File([b],nome,{type:'application/pdf'});if(navigator.canShare({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nome;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
+
+/* dados */
+Object.assign(API,{
+ async listGuias(uid,n){
+  if(DEMO)return demoStore.get('gd_'+uid,[]).slice().sort((a,b)=>b.comp.localeCompare(a.comp)).slice(0,n);
+  const q=await db.collection('empresas').doc(uid).collection('guias').orderBy(fb.firestore.FieldPath.documentId(),'desc').limit(n).get();
+  return q.docs.map(d=>({id:d.id,...d.data()}))},
+ async saveGuia(uid,g){
+  if(DEMO){const L=demoStore.get('gd_'+uid,[]).filter(x=>x.comp!==g.comp);L.push({...g,id:g.comp});demoStore.set('gd_'+uid,L);return}
+  await db.collection('empresas').doc(uid).collection('guias').doc(g.comp).set({...g,envEm:fb.firestore.FieldValue.serverTimestamp()})},
+ async delGuia(uid,comp){
+  if(DEMO){demoStore.set('gd_'+uid,demoStore.get('gd_'+uid,[]).filter(x=>x.comp!==comp));return}
+  await db.collection('empresas').doc(uid).collection('guias').doc(comp).delete()}});
+
+/* lado do cliente: cartão no início */
+async function carregarGuias(uid){GD.carregando=true;try{GD.lista=await API.listGuias(uid,3)}catch(_){GD.lista=[]}GD.uid=uid;GD.ok=true;GD.carregando=false;render()}
+function cardGuiaDAS(){const e=S.emp;if(!e||e.mei===false||e.dasApp!==true||S.isAdmin)return '';
+ const uid=e.uid||(S.user&&S.user.uid);if(GD.uid!==uid){if(!GD.carregando){GD.ok=false;setTimeout(()=>carregarGuias(uid),0)}return ''}
+ const g=GD.lista[0];if(!g)return '';
+ const venc=g.venc<hoje(),hj=g.venc===hoje();
+ return `<div class="card" id="guiadas"><h3>Guia do DAS de ${esc(compTxt(g.comp))}</h3>
+  <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline;margin:6px 0"><span class="v" style="font-size:22px">${brl(g.valor)}</span><span class="${venc?'':'mut'}" style="${venc?'color:var(--out);font-weight:600':''}">${venc?'Venceu em '+fmtDataLonga(g.venc):hj?'Vence hoje':'Vence em '+fmtDataLonga(g.venc)}</span></div>
+  ${venc?'<p class="mut" style="margin:0 0 8px">Se ainda não pagou, fale com o escritório para gerar a guia atualizada.</p>':''}
+  ${g.linha?`<div class="mut" style="font-size:13px;word-break:break-all;margin-bottom:10px">${esc(fmtLinha(g.linha))}</div>`:''}
+  <div style="display:grid;grid-template-columns:${g.linha&&g.pdf?'1fr 1fr':'1fr'};gap:8px">${g.linha?`<button class="pri" data-gdcopia="${esc(g.comp)}">Copiar código de barras</button>`:''}${g.pdf?`<button data-gdbaixa="${esc(g.comp)}">Baixar guia</button>`:''}</div>
+  ${GD.lista.length>1?`<div class="mut" style="margin-top:10px;font-size:14px">Guias anteriores: ${GD.lista.slice(1).filter(x=>x.pdf).map(x=>`<button class="lnk" style="min-height:32px;border:0;background:none;padding:0 6px;text-decoration:underline;color:inherit" data-gdbaixa="${esc(x.comp)}">${esc(compCurto(x.comp))}</button>`).join(' ')||'—'}</div>`:''}
+  <p class="mut" style="margin:10px 0 0;font-size:13px">Pague no app do seu banco: em "Pagar boleto", cole o código ou leia o código da guia.</p></div>`}
+document.addEventListener('click',async ev=>{const t=ev.target.closest('[data-gdcopia],[data-gdbaixa]');if(!t)return;
+ const lista=S.isAdmin?GDA.lista:GD.lista,g=lista.find(x=>x.comp===(t.dataset.gdcopia||t.dataset.gdbaixa));if(!g)return;
+ if(t.dataset.gdcopia){try{await navigator.clipboard.writeText(g.linha);toast('Código copiado. Agora cole no app do banco.')}catch(_){toast('Não consegui copiar. Segure o código e copie.')}return}
+ baixarGuia(g)});
+
+/* painel do escritório: aba "Guia do DAS" */
+async function carregarGuiasAdm(uid){GDA.carregando=true;try{GDA.lista=await API.listGuias(uid,12)}catch(x){GDA.lista=[];toast('Não consegui ler as guias: '+errMsg(x))}GDA.uid=uid;GDA.ok=true;GDA.carregando=false;render()}
+function fichaDAS(e){if(GDA.uid!==e.uid){GDA.form=null;GDA.aviso='';if(!GDA.carregando){GDA.ok=false;setTimeout(()=>carregarGuiasAdm(e.uid),0)}}
+ const f=GDA.form||{},on=e.dasApp===true;
+ return `<label class="sw-row"><span><b>Mostrar a guia do DAS no app do cliente</b><small>${on?'Ligado: o cliente vê a última guia enviada, copia o código e baixa o PDF.':'Desligado: as guias ficam guardadas aqui, mas o cliente não vê.'}</small></span><input type="checkbox" class="sw" id="gddasapp" ${on?'checked':''}></label>
+ <h3 style="margin:16px 0 6px">Enviar guia</h3><p class="mut" style="margin:0 0 10px">Escolha o PDF do DAS. O sistema lê o valor, o vencimento e o código de barras. Confira antes de salvar. Se enviar de novo o mesmo mês, a guia anterior é trocada.</p>
+ <form id="gdform" class="ge-form">
+  <label style="grid-column:1/-1">PDF da guia<input type="file" id="gdpdf" accept="application/pdf,.pdf"></label>
+  ${f.nomeArq?`<div class="mut" style="grid-column:1/-1">Arquivo: ${esc(f.nomeArq)} (${Math.round((f.tam||0)/1024)} KB)</div>`:''}
+  <label>Mês da guia (competência)<input name="comp" type="month" required value="${esc(f.comp||'')}"></label>
+  <label>Vencimento<input name="venc" type="date" required value="${esc(f.venc||'')}"></label>
+  <label>Valor (R$)<input name="valor" inputmode="decimal" required value="${f.valor?(+f.valor).toFixed(2).replace('.',','):''}" placeholder="0,00"></label>
+  <label style="grid-column:1/-1">Código de barras (linha digitável)<input name="linha" inputmode="numeric" maxlength="70" value="${esc(f.linha?fmtLinha(f.linha):'')}" placeholder="858..."></label>
+  <div id="gderr" style="grid-column:1/-1">${GDA.aviso}</div>
+  <button class="pri" type="submit" style="grid-column:1/-1">${f.forcar?'Salvar mesmo assim':'Salvar guia'}</button></form>
+ <h3 style="margin:18px 0 6px">Guias enviadas</h3>
+ ${!GDA.ok?'<p class="mut">Carregando…</p>':GDA.lista.length?GDA.lista.map(g=>`<div class="li"><div><b>${esc(compTxt(g.comp).replace(/^./,c=>c.toUpperCase()))}</b><div class="d">${brl(g.valor)} · vence ${fmtDataLonga(g.venc)}${g.pdf?'':' · sem PDF'}</div></div>
+  <div style="display:flex;gap:6px">${g.pdf?`<button data-gdbaixa="${esc(g.comp)}" style="min-height:40px">Baixar</button>`:''}<button class="x" data-gddel="${esc(g.comp)}" aria-label="Apagar guia de ${esc(compTxt(g.comp))}">×</button></div></div>`).join(''):'<p class="mut">Nenhuma guia enviada ainda.</p>'}`}
+function gdLerForm(){const fm=$('#gdform');if(!fm)return;const d=Object.fromEntries(new FormData(fm));GDA.form={...(GDA.form||{}),comp:d.comp,venc:d.venc,valor:parseValor(d.valor||'0')||0,linha:soDig(d.linha)}}
+document.addEventListener('change',async ev=>{if(!S.isAdmin)return;const el=ev.target,e=S.admin&&S.admin.emps.find(x=>x.uid===S.admin.sel);if(!e)return;
+ if(el.id==='gddasapp'){gdLerForm();salvarEsc(e.uid,{dasApp:el.checked},el.checked?'Guia do DAS ligada no app do cliente':'Guia do DAS desligada no app do cliente');return}
+ if(el.id==='gdpdf'){const file=el.files&&el.files[0];if(!file)return;gdLerForm();
+  if(!/pdf$/i.test(file.type)&&!/\.pdf$/i.test(file.name)){GDA.aviso='<div class="err">Escolha o arquivo PDF da guia.</div>';render();return}
+  if(file.size>500*1024){GDA.aviso='<div class="err">O PDF passa de 500 KB. A guia do DAS costuma ter menos de 100 KB: confira se é o arquivo certo.</div>';render();return}
+  try{const buf=await file.arrayBuffer(),r=await lerPdfDAS(file);
+   GDA.form={...(GDA.form||{}),pdf:paraB64(buf),nomeArq:file.name.slice(0,80),tam:file.size,forcar:false,...Object.fromEntries(Object.entries(r).filter(([k,v])=>['comp','venc','valor','linha'].includes(k)&&v))};
+   const lidos=[r.linha&&'código de barras',r.valor&&'valor',r.venc&&!r.vencPadrao&&'vencimento',r.comp&&'mês'].filter(Boolean);
+   GDA.aviso=lidos.length?`<div class="ok">Li do PDF: ${lidos.join(', ')}.${r.vencPadrao?' Vencimento colocado no dia 20: confira.':''}${r.linha&&r.confere===false?' O código de barras não confere: digite de novo.':''} Confira antes de salvar.</div>`:'<div class="err">Não consegui ler os dados deste PDF. Preencha o mês, o vencimento, o valor e o código de barras.</div>'}
+  catch(x){GDA.aviso='<div class="err">Não consegui abrir este PDF: '+esc(errMsg(x))+'</div>'}
+  render()}});
+document.addEventListener('input',ev=>{if(S.isAdmin&&ev.target.closest&&ev.target.closest('#gdform')&&ev.target.name){if(GDA.form)GDA.form.forcar=false}});
+document.addEventListener('submit',async ev=>{if(!S.isAdmin||ev.target.id!=='gdform')return;ev.preventDefault();ev.stopImmediatePropagation();
+ const e=S.admin.emps.find(x=>x.uid===S.admin.sel);if(!e)return;gdLerForm();const f=GDA.form,err=m=>{GDA.aviso='<div class="err">'+m+'</div>';render()};
+ if(!/^\d{4}-\d{2}$/.test(f.comp||''))return err('Informe o mês da guia.');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(f.venc||''))return err('Informe o vencimento.');
+ if(!(f.valor>0&&f.valor<100000))return err('Confira o valor.');
+ let linha='';if(f.linha){const x=linhaDAS(f.linha);if(!x.ok)return err(x.erro);linha=x.linha;
+  const aviso=[];if(!x.confere)aviso.push('os dígitos do código de barras não conferem');if(x.valor&&Math.abs(x.valor-f.valor)>0.004)aviso.push('o valor do código ('+brl(x.valor)+') é diferente do valor informado');
+  if(aviso.length&&!f.forcar){GDA.form.forcar=true;return err('Atenção: '+aviso.join(' e ')+'. Confira na guia. Se estiver certo, toque em "Salvar mesmo assim".')}}
+ if(!linha&&!f.pdf)return err('Envie o PDF ou informe o código de barras.');
+ const g={tipo:'das',comp:f.comp,valor:Math.round(f.valor*100)/100,venc:f.venc,linha,pdf:f.pdf||''};
+ const b=ev.target.querySelector('button[type=submit]');if(b)b.disabled=true;
+ try{await API.saveGuia(e.uid,g);GDA.form=null;GDA.aviso=`<div class="ok">Guia de ${esc(compTxt(g.comp))} salva.${e.dasApp===true?' O cliente já vê no app.':' Ligue a opção acima para o cliente ver no app.'}</div>`;await carregarGuiasAdm(e.uid)}
+ catch(x){if(b)b.disabled=false;err('Não salvou: '+esc(errMsg(x)))}},true);
+document.addEventListener('click',ev=>{if(!S.isAdmin)return;const t=ev.target.closest('[data-gddel]');if(!t)return;const e=S.admin.emps.find(x=>x.uid===S.admin.sel);if(!e)return;const c=t.dataset.gddel;
+ confirmar('Apagar a guia de '+esc(compTxt(c))+'?',async()=>{try{await API.delGuia(e.uid,c);toast('Guia apagada');await carregarGuiasAdm(e.uid)}catch(x){toast('Não apagou: '+errMsg(x))}})});
+
 /* logo da empresa também na barra de cima do sistema */
 {const _t=topoLoja;topoLoja=function(){const h=_t();if(!S.emp||!logoOk(S.emp.logo))return h;
  return h.replace('<a href="#inicio" class="lt-brand"><span>',`<a href="#inicio" class="lt-brand" style="display:flex;flex-direction:row;align-items:center;gap:10px"><img src="${S.emp.logo}" alt="" style="height:38px;max-width:96px;object-fit:contain;background:#fff;border-radius:8px;padding:3px"><span style="display:flex;flex-direction:column;min-width:0"><span>`).replace('</small></a>','</small></span></a>')}}
@@ -2997,11 +3137,11 @@ function vAdmin(){const A=S.admin,ano=new Date().getFullYear(),E=A.emps,q=chaveN
  </main>`}
 
 function vAdminDet(){const e=S.admin.emps.find(x=>x.uid===S.admin.sel);if(!e)return '';const ab=GE.aba;
- const abas=[['resumo','Resumo'],['modulos','Módulos'],['empresa','Empresa'],...(modOn(e,'fiscal')?[['nota','Nota fiscal']]:[]),['acesso','Acesso e plano'],['lanc','Lançamentos']];
+ const abas=[['resumo','Resumo'],['modulos','Módulos'],['empresa','Empresa'],...(e.mei!==false?[['das','Guia do DAS']]:[]),...(modOn(e,'fiscal')?[['nota','Nota fiscal']]:[]),['acesso','Acesso e plano'],['lanc','Lançamentos']];
  return `<section class="card ficha" id="det"><div class="ge-hd"><div><h2>${esc(e.nome||'(sem nome)')}</h2><div class="mut">${esc(e.email||'')}${e.cnpj?' · CNPJ '+esc(fmtCNPJ(e.cnpj)):''}</div></div>
   <div style="display:flex;gap:8px;align-items:center">${e.bloqueado?'<span class="pill p-out">Bloqueado</span>':'<span class="pill p-in">Ativo</span>'}<button data-vercomo="${esc(e.uid)}" style="min-height:40px">Ver como o cliente</button><button id="fechadet" style="min-height:40px">Fechar</button></div></div>
   <div class="tabs-f" role="tablist">${abas.map(([k,t])=>`<button role="tab" aria-selected="${ab===k}" class="${ab===k?'on':''}" data-geaba="${k}">${t}</button>`).join('')}</div>
-  <div class="ficha-c">${({resumo:fichaResumo,modulos:fichaModulos,empresa:fichaEmpresa,nota:fichaNota,acesso:fichaAcesso,lanc:fichaLanc}[ab]||fichaResumo)(e)}</div></section>`}
+  <div class="ficha-c">${({resumo:fichaResumo,modulos:fichaModulos,empresa:fichaEmpresa,das:fichaDAS,nota:fichaNota,acesso:fichaAcesso,lanc:fichaLanc}[ab]||fichaResumo)(e)}</div></section>`}
 const navMes=()=>`<div class="mnav" style="margin:4px 0 12px"><button data-ames="-1" aria-label="Mês anterior">‹</button><h3 style="text-transform:capitalize">${MESES[S.mes-1]} ${S.ano}</h3><button data-ames="1" aria-label="Próximo mês">›</button></div>`;
 function fichaResumo(e){const L=S.admin.lanc||[],LM=doMes(L,S.ano,S.mes),r=relatorioDados(LM),m=S.ano+'-'+pad(S.mes),D=GE.det;
  const kp=(t,v,s,cl='')=>`<div class="mini ${cl}"><div class="mut">${t}</div><div class="v">${v}</div>${s?`<small class="mut">${s}</small>`:''}</div>`;
