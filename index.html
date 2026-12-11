@@ -3020,12 +3020,55 @@ document.addEventListener('submit',async ev=>{if(!S.isAdmin||ev.target.id!=='gdf
   const aviso=[];if(!x.confere)aviso.push('os dígitos do código de barras não conferem');if(x.valor&&Math.abs(x.valor-f.valor)>0.004)aviso.push('o valor do código ('+brl(x.valor)+') é diferente do valor informado');
   if(aviso.length&&!f.forcar){GDA.form.forcar=true;return err('Atenção: '+aviso.join(' e ')+'. Confira na guia. Se estiver certo, toque em "Salvar mesmo assim".')}}
  if(!linha&&!f.pdf)return err('Envie o PDF ou informe o código de barras.');
- const g={tipo:'das',comp:f.comp,valor:Math.round(f.valor*100)/100,venc:f.venc,linha,pdf:f.pdf||''};
+ const g={tipo:'das',comp:f.comp,valor:Math.round(f.valor*100)/100,venc:f.venc,linha,pdf:f.pdf||'',origem:'painel'};
  const b=ev.target.querySelector('button[type=submit]');if(b)b.disabled=true;
  try{await API.saveGuia(e.uid,g);GDA.form=null;GDA.aviso=`<div class="ok">Guia de ${esc(compTxt(g.comp))} salva.${e.dasApp===true?' O cliente já vê no app.':' Ligue a opção acima para o cliente ver no app.'}</div>`;await carregarGuiasAdm(e.uid)}
  catch(x){if(b)b.disabled=false;err('Não salvou: '+esc(errMsg(x)))}},true);
 document.addEventListener('click',ev=>{if(!S.isAdmin)return;const t=ev.target.closest('[data-gddel]');if(!t)return;const e=S.admin.emps.find(x=>x.uid===S.admin.sel);if(!e)return;const c=t.dataset.gddel;
  confirmar('Apagar a guia de '+esc(compTxt(c))+'?',async()=>{try{await API.delGuia(e.uid,c);toast('Guia apagada');await carregarGuiasAdm(e.uid)}catch(x){toast('Não apagou: '+errMsg(x))}})});
+
+/* ===================== ROBÔ DO DAS (PC DO ESCRITÓRIO) =====================
+   O robô do PC (o mesmo que gera o DAS pelo Integra Contador) tem um login próprio.
+   Ele pede acesso (robos_pedidos), o escritório autoriza aqui (robos_acesso) e ele
+   só grava a guia dos clientes com a chave "guia do DAS no app" ligada (robos_mapa/das).
+   Não lê lançamentos, vendas nem dados das empresas. */
+const RB={pedidos:[],robos:[],ok:false};
+Object.assign(API,{
+ async rbListar(){
+  if(DEMO)return {pedidos:demoStore.get('rb_ped',[]),robos:demoStore.get('rb_ok',[])};
+  const [p,r]=await Promise.all([db.collection('robos_pedidos').get(),db.collection('robos_acesso').get()]);
+  return {pedidos:p.docs.map(d=>({id:d.id,...d.data()})),robos:r.docs.map(d=>({id:d.id,...d.data()}))}},
+ async rbAutorizar(p){const d={maquina:String(p.maquina||'').slice(0,60),codigo:String(p.codigo||''),em:new Date().toISOString()};
+  if(DEMO){demoStore.set('rb_ok',[...demoStore.get('rb_ok',[]).filter(x=>x.id!==p.id),{id:p.id,...d}]);demoStore.set('rb_ped',demoStore.get('rb_ped',[]).filter(x=>x.id!==p.id));return}
+  await db.collection('robos_acesso').doc(p.id).set(d);await db.collection('robos_pedidos').doc(p.id).delete()},
+ async rbRecusar(id){if(DEMO){demoStore.set('rb_ped',demoStore.get('rb_ped',[]).filter(x=>x.id!==id));return}await db.collection('robos_pedidos').doc(id).delete()},
+ async rbRemover(id){if(DEMO){demoStore.set('rb_ok',demoStore.get('rb_ok',[]).filter(x=>x.id!==id));return}await db.collection('robos_acesso').doc(id).delete()},
+ async rbMapaLer(){if(DEMO)return demoStore.get('rb_mapa',null);const d=await db.collection('robos_mapa').doc('das').get();return d.exists?d.data():null},
+ async rbMapaGravar(m){if(DEMO){demoStore.set('rb_mapa',m);return}await db.collection('robos_mapa').doc('das').set(m)}});
+
+/* lista de quem recebe a guia pelo app: CNPJ -> cliente. Refeita sempre que o painel carrega ou a chave muda. */
+function mapaDAS(){const cnpjs={};for(const e of (S.admin.emps||[]))if(e.dasApp===true&&e.mei!==false&&soDig(e.cnpj).length===14)cnpjs[soDig(e.cnpj)]=e.uid;
+ return {cnpjs,uids:[...new Set(Object.values(cnpjs))].sort()}}
+async function syncMapaDAS(){try{const m=mapaDAS(),at=await API.rbMapaLer();
+ const igual=at&&JSON.stringify(at.cnpjs||{})===JSON.stringify(m.cnpjs)&&JSON.stringify(at.uids||[])===JSON.stringify(m.uids);
+ if(!igual)await API.rbMapaGravar({...m,em:new Date().toISOString()})}catch(x){console.warn('mapa DAS',x)}}
+async function carregarRobos(){try{const r=await API.rbListar();RB.pedidos=r.pedidos;RB.robos=r.robos}catch(_){RB.pedidos=[];RB.robos=[]}RB.ok=true}
+{const _ca=carregarAdmin;carregarAdmin=async function(){await _ca.apply(this,arguments);await Promise.all([carregarRobos(),syncMapaDAS()])}}
+{const _se=salvarEsc;salvarEsc=async function(uid,dados,msg){await _se(uid,dados,msg);if('dasApp' in dados||'cnpj' in dados||'mei' in dados)await syncMapaDAS()}}
+
+function cardRoboDAS(){if(!RB.ok)return '';const m=mapaDAS(),n=Object.keys(m.cnpjs).length;
+ const quando=s=>{try{const d=new Date(s);return pad(d.getDate())+'/'+pad(d.getMonth()+1)+' '+pad(d.getHours())+':'+pad(d.getMinutes())}catch(_){return ''}};
+ return `<div class="card" id="robodas"><h2>Robô do DAS (PC do escritório)</h2>
+ <p class="mut" style="margin:4px 0 10px">O robô que gera o DAS pelo Integra Contador também coloca a guia no app de quem está com a chave ligada na aba "Guia do DAS". Hoje: <b>${n} cliente${n===1?'':'s'}</b>. Ele só grava guias: não vê lançamentos nem vendas.</p>
+ ${RB.pedidos.map(p=>`<div class="li"><div><b>Pedido de acesso: ${esc(p.maquina||'computador')}</b><div class="d">Código ${esc(p.codigo||'')} · ${quando(p.pedido)}. Confira se é o mesmo código que aparece na tela do PC.</div></div>
+  <div style="display:flex;gap:6px"><button class="pri" data-rbok="${esc(p.id)}" style="min-height:40px">Autorizar</button><button data-rbnao="${esc(p.id)}" style="min-height:40px">Recusar</button></div></div>`).join('')}
+ ${RB.robos.length?RB.robos.map(r=>`<div class="li"><div><b>${esc(r.maquina||'computador')}</b><div class="d">Autorizado em ${quando(r.em)}</div></div><button class="x" data-rbdel="${esc(r.id)}" aria-label="Remover acesso do robô">×</button></div>`).join('')
+  :RB.pedidos.length?'':'<p class="mut" style="margin:0">Nenhum robô ligado. No PC do escritório, abra o atalho "11 - Ligar ao JM Gestao+" para pedir acesso.</p>'}</div>`}
+document.addEventListener('click',async ev=>{if(!S.isAdmin)return;const t=ev.target.closest('[data-rbok],[data-rbnao],[data-rbdel]');if(!t)return;
+ try{if(t.dataset.rbok){const p=RB.pedidos.find(x=>x.id===t.dataset.rbok);if(!p)return;await API.rbAutorizar(p);await carregarRobos();await syncMapaDAS();render();toast('Robô autorizado')}
+  else if(t.dataset.rbnao){await API.rbRecusar(t.dataset.rbnao);await carregarRobos();render();toast('Pedido recusado')}
+  else confirmar('Remover o acesso deste robô?',async()=>{await API.rbRemover(t.dataset.rbdel);await carregarRobos();render();toast('Acesso do robô removido')},'Remover')}
+ catch(x){toast('Não salvou: '+errMsg(x))}});
 
 /* logo da empresa também na barra de cima do sistema */
 {const _t=topoLoja;topoLoja=function(){const h=_t();if(!S.emp||!logoOk(S.emp.logo))return h;
@@ -3151,6 +3194,7 @@ function vAdmin(){const A=S.admin,ano=new Date().getFullYear(),E=A.emps,q=chaveN
    <td class="n">${brl(e._mes)}</td><td class="n">${brl(e._fat)}</td><td>${e._ult?fmtData(e._ult):'<span class="mut">nunca</span>'}</td>
    <td><button data-ver="${esc(e.uid)}" style="min-height:40px">Abrir ficha</button></td></tr>`).join('')}</tbody></table></div>`:`<p class="mut">${E.length?'Nenhum cliente nesse filtro.':'Nenhum cliente entrou ainda. Envie os convites abaixo.'}</p>`}</div>
  ${A.sel?vAdminDet():''}
+ ${cardRoboDAS()}
  <div class="card"><h2>Convidar cliente</h2><p class="mut" style="margin:4px 0 12px">Só e-mails convidados conseguem criar acesso. Depois de convidar, mande a mensagem pronta para o cliente.</p>
   <form id="fconv" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end" class="cv">
    <label>Nome do cliente<input name="nome" required></label><label>E-mail do cliente<input name="email" type="email" required></label><button class="pri" type="submit">Convidar</button></form>
